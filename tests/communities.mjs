@@ -22,10 +22,18 @@ console.log(`<!doctype html><meta charset="utf-8"><title>OffFeed · Linux.do &am
     <div id="related-topics">Related</div>
   </div>
 </div>
-<div id="TopstoryContent">
+<div class="Topstory-container">
+<div id="annual">Annual report</div>
+<div id="TopstoryContent"><div class="ListShortcut">
+  <div id="promo"><div><a id="live" href="https://www.zhihu.com/theater/123">Live</a></div></div>
   <div class="Topstory-recommend"><div class="Card TopstoryItem TopstoryItem-isRecommend" id="card">Feed</div></div>
   <div class="Topstory-hot HotList"><div class="HotList-list"><section class="HotItem" id="hot">Hot</section></div></div>
-  <div class="Topstory-follow"><div id="follow" class="TopstoryItem TopstoryItem-isFollow">Following</div></div>
+  <div class="Topstory-follow"><div id="follow" class="TopstoryItem TopstoryItem-isFollow"><a href="/theater/123">Following</a></div></div>
+</div></div>
+<aside>
+  <div class="CreatorEntrance" id="creator">Creator center</div>
+  <div class="HotSearchCard" id="trends"><div class="HotSearchCard-title">大家都在搜</div><div role="button" id="shuffle">换一换</div></div>
+</aside>
 </div>
 <article id="answer">Answer</article><div id="comments">Comments</div>
 <aside class="Question-sideColumn"><div aria-label="相关问题" id="related">Another question</div></aside>
@@ -56,11 +64,11 @@ try {
   late.id = 'later';
   get('row').after(late);
   const rows = ['row','later','sentinel','more'];
-  for (const path of ['/','/latest','/new','/hot','/top?period=monthly']) {
+  for (const path of ['/','/latest','/new','/unseen','/unseen?page=2','/hot','/top?period=monthly']) {
     forum(path);
     check(rows, false);
   }
-  for (const path of ['/search?q=example','/c/tech/42/l/latest','/unseen','/read','/posted','/bookmarks','/my/notifications']) {
+  for (const path of ['/search?q=example','/c/tech/42/l/latest','/c/tech/42/l/unseen','/read','/posted','/bookmarks','/my/notifications']) {
     forum(path);
     check(rows, true);
   }
@@ -70,16 +78,32 @@ try {
   check(rows, false);
   forum('/bookmarks');
   check(rows, true);
+  forum('/unseen');
+  const inserted = late.cloneNode(true);
+  inserted.id = 'unseen-row';
+  late.after(inserted);
+  check(['unseen-row','more','sentinel'], false);
+  forum('/read');
+  check(['unseen-row'], true);
 
   const zh = mount('www.zhihu.com');
   zh('/');
-  check(['card'], false);
+  check(['card','promo','trends','shuffle'], false);
+  check(['creator','annual','follow'], true);
   const next = get('card').cloneNode(true);
   next.id = 'next';
   get('card').after(next);
   check(['next'], false);
   zh('/hot');
-  check(['hot'], false);
+  check(['hot','promo','trends','shuffle'], false);
+  get('live').href = '/appview/community_construction';
+  const reloaded = get('trends').cloneNode(true);
+  get('trends').replaceWith(reloaded);
+  check(['promo','trends','shuffle'], false);
+  check(['creator','annual','follow'], true);
+  zh('/follow');
+  check(['trends','shuffle'], false);
+  check(['creator','annual','follow'], true);
   for (const path of ['/follow','/search?q=example','/people/reader/answers']) {
     zh(path);
     check(['card','next','hot'], true);
@@ -92,6 +116,6 @@ try {
   check(['suggested'], false);
   column('/author');
   check(['suggested'], true);
-  get('result').textContent = 'PASS: Linux.do + Zhihu, routing, lazy loading, search, posts, bookmarks, follow';
+  get('result').textContent = 'PASS: Linux.do unseen, loading, bookmarks, Zhihu promos, trends, creator, follow';
 } catch (error) { get('result').textContent = 'FAIL: ' + error.message; }
 </script>`);

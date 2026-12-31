@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OffFeed · 隐藏推荐流
 // @namespace    https://github.com/jielosc/OffFeed
-// @version      1.3.0
+// @version      1.3.1
 // @author       jielosc
 // @homepageURL  https://github.com/jielosc/OffFeed
 // @supportURL   https://github.com/jielosc/OffFeed/issues
@@ -53,12 +53,13 @@
     if (site === 'linuxdo') {
       // Category and tag URLs can also end in /latest or /top. Only match
       // global discovery paths, never a suffix inside an explicit filter.
-      if (path === '/' || /^\/(?:latest|new|hot|top)(?:\/[^/]+)?$/.test(path)) return 'linuxdo-feed';
+      if (path === '/' || /^\/(?:latest|new|unseen|hot|top)(?:\/[^/]+)?$/.test(path)) return 'linuxdo-feed';
       if (/^\/t\/(?:[^/]+\/)?\d+(?:\/|$)/.test(path)) return 'linuxdo-topic';
     } else if (site === 'zhihu') {
       if (host === 'zhuanlan.zhihu.com') return /^\/p\/\d+/.test(path) ? 'zhihu-reading' : 'native';
       if (path === '/' || path === '/recommend') return 'zhihu-home';
       if (path === '/hot' || path.startsWith('/hot/')) return 'zhihu-hot';
+      if (path === '/follow') return 'zhihu-follow';
       if (/^\/(?:question|answer|p)\/\d+(?:\/|$)/.test(path)) return 'zhihu-reading';
     } else if (site === 'bili') {
       if (host !== 'www.bilibili.com' && host !== 'bilibili.com') return 'native';
@@ -122,6 +123,15 @@
   const newPostsNotice = '[data-testid="primaryColumn"] [role="status"]:has(> :is(button,[role="button"]):is(' +
     '[aria-label^="New posts" i],[aria-label^="New Tweets" i],' +
     '[aria-label*="新帖"],[aria-label*="新貼文"],[aria-label*="新的貼文"],[aria-label*="新推文"]))';
+  // The live banner rotates independently of the hot list. Match its link
+  // destinations, not the event title or generated class names. Exclude posts
+  // so a followed author can still share a link to a live event.
+  const zhihuPromos = [
+    '.Topstory-container .HotSearchCard',
+    '#TopstoryContent .ListShortcut > div:not(.Topstory-hot,.HotList,.Topstory-recommend,.Topstory-follow,.TopstoryItem)' +
+      ':has(a[href*="/theater/"],a[href*="/appview/community_construction"])' +
+      ':not(:has(.TopstoryItem,.HotItem,.Topstory-follow,.HotList-list))'
+  ];
   const rules = {
     'linuxdo-feed': [
       '#list-area .topic-list', '.discovery-list-container .topic-list',
@@ -136,8 +146,9 @@
     ],
     // The Follow feed uses .TopstoryItem too. Match the recommendation
     // variant explicitly so changing tabs works even during a partial render.
-    'zhihu-home': ['.Topstory-recommend', '.TopstoryItem-isRecommend'],
-    'zhihu-hot': ['.Topstory-hot .HotList-list', '.HotList .HotItem'],
+    'zhihu-home': [...zhihuPromos, '.Topstory-recommend', '.TopstoryItem-isRecommend'],
+    'zhihu-hot': [...zhihuPromos, '.Topstory-hot .HotList-list', '.HotList .HotItem'],
+    'zhihu-follow': zhihuPromos,
     'zhihu-reading': [
       '.Question-sideColumn .RelatedQuestions', '.Question-sideColumn [aria-label="相关问题"]',
       '.Question-sideColumn [aria-label="相關問題"]', '.Recommendations-Main', '.Recommendations-List'
