@@ -1,5 +1,13 @@
 # 更新日志
 
+## 1.3.4
+
+- 修复抖音视频详情页（`/video/...`）隐藏 `[data-e2e="related-video"]` 时连带误隐藏作者信息卡与关注按钮（`[data-e2e="user-info"]`）的问题，改为精准隐藏 `[data-e2e="aweme-relate"]` 推荐视频列表。
+- 新增隐藏小红书左侧栏「RED」视频推荐流页面（`/red_video`）及其 `.xhs-red-feeds-page .feeds-container` 瀑布流容器。
+- 扩展知乎热榜/首页顶部轮播推广横幅匹配，覆盖跳转 `zhuanlan.zhihu.com/p/` 及 `rotateX` 滚动横幅。
+- 优化 X 帖子页 `trimThread()`：在用户回滚到「探索更多」上方并卸载相关卡片时重置 `cutY`（避免展开回复被旧位置误隐藏），监听 `cellInnerDiv` 的 `style` 变更以响应虚拟列表重排，并补充日语标题匹配。
+- 优化 YouTube Shorts 状态机：支持经 Shadow DOM 或完整链接点击单条 Shorts 卡片时清除侧栏标记；303 弹回放行的短视频在误下滑后立刻滑回原 ID 时可恢复播放；`data-offfeed` 属性被宿主框架清除时可自动恢复。
+
 ## 1.3.3
 
 - 修复部分 YouTube Shorts 跳转 `/watch?v=<id>` 后被服务端 `303` 弹回 `/shorts/<id>` 导致的无限重定向黑屏：通过 `sessionStorage` 识别弹回并放行该条单视频正常播放，同时在用户继续下滑至其他短视频 ID 时重新隐藏推荐流。

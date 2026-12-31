@@ -110,6 +110,20 @@ async function run() {
   const rec2 = cell(2000, '<article data-testid="tweet">Suggested 2</article>');
   await redraw();
   assert(!visible(rec2), 'late related card after unmounted heading should hide');
+  // Scrolling back up unmounts related cards; expanding replies past old cutY keeps them visible.
+  rec1.remove();
+  rec2.remove();
+  const expanded = cell(1400, '<article data-testid="tweet">Expanded reply</article>');
+  await redraw();
+  assert(visible(expanded), 'expanded reply after scrolling above Discover more should stay visible');
+  // Re-mounting heading and shifting its transform via style attribute updates cutY.
+  const heading2 = cell(1600, '<h2>もっと見つける</h2>');
+  const rec3 = cell(1900, '<article data-testid="tweet">Suggested 3</article>');
+  await redraw();
+  assert(!visible(heading2) && !visible(rec3) && visible(expanded), 'Japanese heading should hide cards below it');
+  heading2.style.transform = 'translateY(2100px)';
+  await redraw();
+  assert(visible(rec3), 'transform style mutation should unhide cells above shifted heading');
   report.textContent = 'PASS: X alerts, tabs, live cards, scroll height, controls, Following, lists, search, thread';
 }
 run().catch(err => { report.textContent = 'FAIL: ' + err.message; });

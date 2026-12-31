@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OffFeed · 隐藏推荐流
 // @namespace    https://github.com/jielosc/OffFeed
-// @version      1.3.3
+// @version      1.3.4
 // @license      MIT
 // @author       jielosc
 // @homepageURL  https://github.com/jielosc/OffFeed
@@ -64,10 +64,9 @@
       if (/^\/(?:v\/popular|popular|ranking)(?:\/|$)/.test(path)) return 'bili-hot';
       if (/^\/(?:video|bangumi\/play|cheese\/play)\//.test(path)) return 'bili-video';
     } else if (site === 'red') {
-      if (/^\/(?:explore|discovery|home|recommend)?$/.test(path)) return 'red-home';
+      if (/^\/(?:explore|discovery|home|recommend|red_video)?$/.test(path)) return 'red-home';
       if (/^\/(?:explore|discovery\/item|search_result)\/[^/]+$/.test(path)) return 'red-note';
     } else if (site === 'douyin') {
-      if (host === 'live.douyin.com') return 'native';
       if (/^\d+$/.test(url.searchParams.get('modal_id') || '') || /^\/(?:video|note)\//.test(path)) return 'douyin-detail';
       if (/^\/(?:home|recommend|discover|jingxuan|jingxuanfeed|hot|hotspot|explore|trending)?$/.test(path) ||
           /^\/(jingxuan|recommend|hot)\//.test(path)) return 'douyin-home';
@@ -126,7 +125,7 @@
   const zhihuPromos = [
     '.Topstory-container .HotSearchCard',
     '#TopstoryContent .ListShortcut > div:not(.Topstory-hot,.HotList,.Topstory-recommend,.Topstory-follow,.TopstoryItem)' +
-      ':has(a[href*="/theater/"],a[href*="/appview/community_construction"])' +
+      ':has(a[href*="/theater/"],a[href*="/appview/community_construction"],a[href*="zhuanlan.zhihu.com/p/"],[style*="rotateX"])' +
       ':not(:has(.TopstoryItem,.HotItem,.Topstory-follow,.HotList-list))'
   ];
   const rules = {
@@ -177,14 +176,14 @@
     'bili-hot': ['.popular-list .video-card', '.popular-list .popular-video-card', '.rank-list .rank-item', '.video-list .video-card'],
     'bili-video': ['.right-container .rec-list', '#reco_list .video-page-card-small',
       '.recommend-list-v1 .video-page-card-small', '.bpx-player-ending-related', '.bpx-player-ending-related-item'],
-    'red-home': ['#exploreFeeds', '.feeds-page .feeds-container', '.feeds-page .note-item',
-      '.feeds-container .note-item', '#exploreFeeds .note-item'],
+    'red-home': ['#exploreFeeds', '.feeds-page .feeds-container', '.xhs-red-feeds-page .feeds-container',
+      '.feeds-page .note-item', '.feeds-container .note-item', '#exploreFeeds .note-item'],
     'red-note': ['.note-recommend', '.note-bottom-recommend', '.related-notes'],
     'douyin-home': [douyinFeed, '.jingxuan-scroll-element .discover-video-card-item',
       '.jingxuan-scroll-element [data-e2e="video-card"]', '[data-e2e="video-switch-next-arrow"]',
       '[data-e2e="video-switch-prev-arrow"]', '.recommend-guide-mask'],
-    'douyin-detail': ['[data-e2e="related-video"]', '[data-e2e="recommend-list"]',
-      '.recommend-video-list', '.video-detail-recommend', '.xgplayer-recommend'],
+    'douyin-detail': ['[data-e2e="aweme-relate"]', '[data-e2e="related-video"]:not(:has([data-e2e="user-info"]))',
+      '[data-e2e="recommend-list"]', '.recommend-video-list', '.video-detail-recommend', '.xgplayer-recommend'],
     'x-home': [newPostsNotice,
       '[data-testid="primaryColumn"] section[role="region"] > div[aria-label]',
       '[data-testid="primaryColumn"] section[role="region"]:has([data-testid="cellInnerDiv"],article[data-testid="tweet"])',
@@ -213,7 +212,7 @@
   ).join('\n');
 
   let root, currentURL, page, mode, queued = false;
-  let cutY = null, shortsFeed = false, shortsNavAt = 0, allowedShort = null;
+  let cutY = null, shortsFeed = false, shortsNavAt = 0, allowedShort = null, bouncedShort = null;
   const SHORTS_TRY_KEY = 'offfeed:yt-short-try';
   function getShortTry() {
     try {
@@ -266,12 +265,21 @@
     for (let i = 0; i < cells.length; i++) {
       const heading = cells[i].querySelector('h2,[role="heading"]');
       if (heading && !heading.closest('article') &&
-          /^(discovermore|moreposts|探索更多|发现更多|發現更多|更多推文|更多貼文|相关推荐|相關推薦)$/.test(label(heading))) {
+          /^(discovermore|moreposts|探索更多|发现更多|發現更多|更多推文|更多貼文|相关推荐|相關推薦|もっと見つける|関連ポスト|おすすめ)$/.test(label(heading))) {
         headingIndex = i;
         const y = cellY(cells[i]);
         if (y !== null) cutY = y;
         break;
       }
+    }
+    if (headingIndex === -1 && cutY !== null) {
+      let minY = Infinity, hasConnectedRelated = false;
+      for (const cell of cells) {
+        const y = cellY(cell);
+        if (y !== null && y < minY) minY = y;
+        if (related.has(cell)) hasConnectedRelated = true;
+      }
+      if (minY < cutY && !hasConnectedRelated) cutY = null;
     }
     for (let i = 0; i < cells.length; i++) {
       const cell = cells[i];
@@ -314,14 +322,22 @@
       if (page === 'yt-shorts') {
         const match = url.pathname.match(/^\/shorts\/([\w-]{11})\/*$/);
         const id = match?.[1] || null;
-        if (!id || Date.now() - shortsNavAt < 10000 || (prevShort && id !== prevShort)) {
+        const fromSidebar = !id || Date.now() - shortsNavAt < 10000;
+        shortsNavAt = 0;
+        if (fromSidebar) {
           shortsFeed = true;
           allowedShort = null;
-        }
-        shortsNavAt = 0;
-        if (id && !shortsFeed) {
+          bouncedShort = null;
+        } else if (id === bouncedShort) {
+          shortsFeed = false;
+          allowedShort = id;
+        } else if ((prevShort && id !== prevShort) || (bouncedShort && id !== bouncedShort)) {
+          shortsFeed = true;
+          allowedShort = null;
+        } else if (!shortsFeed) {
           if (id === allowedShort || getShortTry() === id) {
             allowedShort = id;
+            bouncedShort = id;
           } else {
             allowedShort = null;
             setShortTry(id);
@@ -333,6 +349,7 @@
       } else {
         shortsFeed = false;
         allowedShort = null;
+        bouncedShort = null;
         if (page === 'yt-watch') setShortTry(null);
       }
     }
@@ -340,11 +357,13 @@
     if ((page === 'x-home' && !xForYou()) ||
         (page === 'red-home' && redFollowing()) ||
         (page === 'yt-shorts' && allowedShort)) next = 'native';
-    if (next !== mode) {
+    const expected = next === 'native' ? null : next;
+    const changed = next !== mode;
+    if (changed || (typeof root.getAttribute === 'function' && root.getAttribute('data-offfeed') !== expected)) {
       mode = next;
       if (mode === 'native') root.removeAttribute('data-offfeed');
       else root.setAttribute('data-offfeed', mode);
-      if (rules[mode]) document.querySelectorAll('video,audio').forEach(pauseHidden);
+      if (changed && rules[mode]) document.querySelectorAll('video,audio').forEach(pauseHidden);
     }
     if (page === 'x-post') trimThread();
   }
@@ -370,8 +389,14 @@
       }
       const trackShortsNav = e => {
         const sidebarShorts = matchYouTubeSidebarShorts(e);
-        if (sidebarShorts !== null) shortsNavAt = sidebarShorts ? Date.now() : 0;
-        else if (e.target?.closest?.('a[href^="/shorts/"]')) shortsNavAt = 0;
+        if (sidebarShorts !== null) {
+          shortsNavAt = sidebarShorts ? Date.now() : 0;
+          return;
+        }
+        const path = typeof e.composedPath === 'function' ? e.composedPath() : [e.target];
+        const link = path.find(n => n?.matches?.('a[href]')) || e.target?.closest?.('a[href]');
+        const href = link?.getAttribute?.('href') || '';
+        if (/^(?:https?:\/\/[^/]+)?\/shorts\/[\w-]{11}(?:[/?#]|$)/i.test(href)) shortsNavAt = 0;
       };
       document.addEventListener('pointerdown', trackShortsNav, true);
       document.addEventListener('click', trackShortsNav, true);
@@ -387,13 +412,19 @@
     if (site === 'x' || site === 'red') {
       const observer = new MutationObserver(records => {
         if (currentURL !== location.href) { sync(); return; }
-        if (page === 'x-post') { queue(); return; }
+        if (page === 'x-post') {
+          if (records.some(r => r.type === 'childList' ||
+              (r.attributeName === 'style' && r.target?.matches?.('[data-testid="cellInnerDiv"]')))) queue();
+          return;
+        }
         if (page !== 'x-home' && page !== 'red-home') return;
         if (records.some(r => r.type === 'childList' ||
-            r.target.closest?.('[role=tablist],.channel-container,#channel-container,.channel-list,.side-bar'))) queue();
+            (r.attributeName !== 'style' && r.target.closest?.('[role=tablist],.channel-container,#channel-container,.channel-list,.side-bar')))) queue();
       });
-      observer.observe(root, {subtree:true,childList:true,attributes:true,
-        attributeFilter:['aria-selected','aria-current','class']});
+      const attributeFilter = site === 'x'
+        ? ['aria-selected','aria-current','class','style']
+        : ['aria-selected','aria-current','class'];
+      observer.observe(root, {subtree:true,childList:true,attributes:true,attributeFilter});
     }
     // History API fallback for browsers without the Navigation API.
     setInterval(() => { if (currentURL !== location.href) sync(); }, 300);

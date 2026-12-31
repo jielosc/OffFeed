@@ -8,7 +8,7 @@ const source = readFileSync(new URL('../OffFeed.user.js', import.meta.url), 'utf
 // Run the actual userscript against a minimal document. Only the page marker
 // and CSS may be changed. There is deliberately no container for a custom UI.
 function load(host, path, tabs = [], cells = null, storage = new Map()) {
-  let css, marker, refresh;
+  let css, marker, refresh, mutate;
   const listeners = new Map();
   const location = new URL(path, 'https://' + host);
   const redirects = [];
@@ -19,13 +19,17 @@ function load(host, path, tabs = [], cells = null, storage = new Map()) {
     removeItem: k => storage.delete(k)
   };
   const root = {
+    getAttribute(key) { assert.equal(key, 'data-offfeed'); return marker ?? null; },
     setAttribute(key, value) { assert.equal(key, 'data-offfeed'); marker = value; },
     removeAttribute(key) { assert.equal(key, 'data-offfeed'); marker = undefined; }
   };
   const window = { addEventListener(type, cb) { listeners.set(type, cb); } };
   window.top = window;
   class MutationObserver {
-    constructor(cb) { refresh = () => cb([{ type: 'childList' }]); }
+    constructor(cb) {
+      mutate = records => cb(records);
+      refresh = () => cb([{ type: 'childList' }]);
+    }
     observe() {}
   }
   const document = {
@@ -49,9 +53,10 @@ function load(host, path, tabs = [], cells = null, storage = new Map()) {
   for (const name of ['keydown','keyup','keypress','wheel','touchmove','ended']) assert.ok(!listeners.has(name));
   return {
     mode: () => marker || 'native',
+    dropMarker() { marker = undefined; },
     navigate(path, event = 'popstate') { location.href = new URL(path, location).href; listeners.get(event)(); },
     emit(event, payload) { listeners.get(event)?.(payload); },
-    refresh, css, redirects
+    refresh, mutate, css, redirects
   };
 }
 
@@ -98,7 +103,7 @@ const cases = {
   'space.bilibili.com': { native: ['/42', '/42/upload/video'] },
   't.bilibili.com': { native: ['/', '/42'] },
   'www.xiaohongshu.com': {
-    'red-home': ['/', '/explore', '/explore?channel_id=homefeed_recommend'],
+    'red-home': ['/', '/explore', '/explore?channel_id=homefeed_recommend', '/red_video'],
     native: ['/user/profile/42', '/follow', '/search_result?keyword=cat'],
     'red-note': ['/explore/42', '/search_result/42']
   },
@@ -203,19 +208,47 @@ test('YouTube sidebar Shorts click keeps direct /shorts/<id> hidden, specific ca
   assert.equal(api.mode(), 'yt-shorts');
   assert.equal(api.redirects.length, 0);
 
-  // Clicking a specific Short card after leaving clears the sidebar guard.
+  // Clicking a specific Short card (including Shadow DOM / absolute href) clears the sidebar guard.
   api.navigate('/results?search_query=music', 'yt-navigate-finish');
   api.emit('click', {
     composedPath: () => [sidebarEntry],
     target: { closest: sel => sel.includes('ytd-guide-entry-renderer') ? sidebarEntry : null }
   });
+  const cardLink = {
+    matches: sel => sel === 'a[href]',
+    getAttribute: name => name === 'href' ? 'https://www.youtube.com/shorts/picked12345' : null
+  };
   api.emit('click', {
-    composedPath: () => [],
-    target: { closest: sel => sel === 'a[href^="/shorts/"]' ? {} : null }
+    composedPath: () => [cardLink],
+    target: { closest: () => null }
   });
   api.navigate('/shorts/picked12345', 'yt-navigate-finish');
   assert.equal(api.redirects.length, 1);
   assert.equal(api.redirects[0].href, 'https://www.youtube.com/watch?v=picked12345');
+});
+
+test('Douyin detail hides aweme-relate without hiding author user-info card', () => {
+  const api = load('www.douyin.com', '/video/42');
+  const detailRule = api.css.split('\n').find(line => line.startsWith('html[data-offfeed="douyin-detail"]'));
+  assert.ok(detailRule);
+  assert.match(detailRule, /\[data-e2e="aweme-relate"\]/);
+  assert.match(detailRule, /\[data-e2e="related-video"\]:not\(:has\(\[data-e2e="user-info"\]\)\)/);
+});
+
+test('Xiaohongshu red-home CSS covers RED video feed container', () => {
+  const api = load('www.xiaohongshu.com', '/red_video');
+  const redRule = api.css.split('\n').find(line => line.startsWith('html[data-offfeed="red-home"]'));
+  assert.ok(redRule);
+  assert.match(redRule, /\.xhs-red-feeds-page \.feeds-container/);
+});
+
+test('data-offfeed attribute self-heals if cleared by host hydration', () => {
+  const api = load('x.com', '/home');
+  assert.equal(api.mode(), 'x-home');
+  api.dropMarker();
+  assert.equal(api.mode(), 'native');
+  api.refresh();
+  assert.equal(api.mode(), 'x-home');
 });
 
 test('YouTube yt-shorts CSS hides ytd-shorts even when it contains ytd-comments', () => {
@@ -240,6 +273,27 @@ test('YouTube 303 bounce from /watch back to /shorts stops looping, plays that S
   // Swiping to a different Short enters the hidden Shorts feed instead of looping or playing.
   bounced.navigate('/shorts/nextRandom1', 'yt-navigate-finish');
   assert.equal(bounced.redirects.length, 0);
+  assert.equal(bounced.mode(), 'yt-shorts');
+
+  // Swiping immediately back up to the original 303-bounced Short restores playback.
+  bounced.navigate('/shorts/WCcVdI-3H1E', 'yt-navigate-finish');
+  assert.equal(bounced.redirects.length, 0);
+  assert.equal(bounced.mode(), 'native');
+
+  // Clicking sidebar Shorts clears bouncedShort so even the original ID stays hidden in sidebar feed.
+  const sidebarEntry = {
+    matches: sel => sel.includes('ytd-guide-entry-renderer'),
+    getAttribute: name => name === 'title' ? 'Shorts' : null,
+    querySelector: () => null,
+    textContent: 'Shorts'
+  };
+  bounced.emit('pointerdown', {
+    composedPath: () => [sidebarEntry],
+    target: { closest: sel => sel.includes('ytd-guide-entry-renderer') ? sidebarEntry : null }
+  });
+  bounced.navigate('/shorts/nextRandom2', 'yt-navigate-finish');
+  assert.equal(bounced.mode(), 'yt-shorts');
+  bounced.navigate('/shorts/WCcVdI-3H1E', 'yt-navigate-finish');
   assert.equal(bounced.mode(), 'yt-shorts');
 });
 
@@ -280,13 +334,20 @@ test('X thread virtual scroll tracks Discover more position across unmounts and 
   assert.equal(related1.hasRelated(), true);
   assert.equal(related2.hasRelated(), true);
 
-  // Heading remounts lower after an expanded reply; cells above the new cutY are un-hidden.
-  const shiftedHeading = makeCell(1800, '发现更多');
+  // Heading remounts lower after an expanded reply via style transform update; cells above new cutY un-hide.
+  const shiftedHeading = makeCell(1800, 'もっと見つける');
+  shiftedHeading.matches = sel => sel === '[data-testid="cellInnerDiv"]';
   cells.splice(0, cells.length, related1, shiftedHeading, related2);
-  api.refresh();
+  api.mutate([{ type: 'attributes', attributeName: 'style', target: shiftedHeading }]);
   assert.equal(related1.hasRelated(), false);
   assert.equal(shiftedHeading.hasRelated(), true);
   assert.equal(related2.hasRelated(), true);
+
+  // Scrolling back up unmounts heading and related cards; expanded replies below old cutY stay visible.
+  const expandedReply = makeCell(1900);
+  cells.splice(0, cells.length, replyTop, outOfOrderReply, expandedReply);
+  api.refresh();
+  assert.equal(expandedReply.hasRelated(), false);
 
   // Navigating to another post without Discover more resets cutY and clears previous markers.
   cells.splice(0, cells.length, related1, related2);

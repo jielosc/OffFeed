@@ -101,6 +101,11 @@ try {
   get('trends').replaceWith(reloaded);
   check(['promo','trends','shuffle'], false);
   check(['creator','annual','follow'], true);
+  // Zhihu rotating ticker linking to a Zhuanlan article should also hide on hot/home.
+  get('live').href = 'https://zhuanlan.zhihu.com/p/123';
+  get('promo').firstElementChild.style.transform = 'rotateX(0deg)';
+  check(['promo'], false);
+  check(['creator','annual','follow'], true);
   zh('/follow');
   check(['trends','shuffle'], false);
   check(['creator','annual','follow'], true);

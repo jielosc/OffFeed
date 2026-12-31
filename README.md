@@ -6,7 +6,7 @@
 
 Linux.do · 知乎 · YouTube · X · B 站 · 小红书 · 抖音
 
-[![Version](https://img.shields.io/badge/version-1.3.3-111827?style=flat-square)](./CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.3.4-111827?style=flat-square)](./CHANGELOG.md)
 [![CI](https://img.shields.io/github/actions/workflow/status/jielosc/OffFeed/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/jielosc/OffFeed/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-4b5563?style=flat-square)](./LICENSE)
 [![Sites](https://img.shields.io/badge/sites-7-374151?style=flat-square)](#支持的网站)
@@ -19,7 +19,7 @@ Linux.do · 知乎 · YouTube · X · B 站 · 小红书 · 抖音
 
 OffFeed 是一款轻量、零依赖的桌面浏览器用户脚本。它只隐藏各平台的算法推荐流，完整保留原站首页、搜索框、导航栏、关注动态和创作者主页，让内容平台回到「主动获取」而非「被动刷流」的状态。
 
-> **1.3.3**　修复部分 YouTube Shorts 在 `/watch` 被服务端 `303` 弹回导致的无限重定向黑屏问题，修复侧栏 Shorts 识别与内嵌评论区解除隐藏问题。更新后请刷新已打开的页面。详见 [CHANGELOG.md](./CHANGELOG.md)。
+> **1.3.4**　修复抖音视频详情页误隐藏作者卡片与关注按钮的问题，补齐小红书 `/red_video` 推荐流与知乎专栏滚动推广横幅隐藏，并加固 X 帖子页虚拟列表与 YouTube Shorts 边界状态处理。更新后请刷新已打开的页面。详见 [CHANGELOG.md](./CHANGELOG.md)。
 
 ## 设计原则
 
