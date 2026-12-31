@@ -6,7 +6,7 @@
 
 Linux.do · 知乎 · YouTube · X · B 站 · 小红书 · 抖音
 
-[![Version](https://img.shields.io/badge/version-1.3.2-111827?style=flat-square)](./CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.3.3-111827?style=flat-square)](./CHANGELOG.md)
 [![CI](https://img.shields.io/github/actions/workflow/status/jielosc/OffFeed/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/jielosc/OffFeed/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-4b5563?style=flat-square)](./LICENSE)
 [![Sites](https://img.shields.io/badge/sites-7-374151?style=flat-square)](#支持的网站)
@@ -19,7 +19,7 @@ Linux.do · 知乎 · YouTube · X · B 站 · 小红书 · 抖音
 
 OffFeed 是一款轻量、零依赖的桌面浏览器用户脚本。它只隐藏各平台的算法推荐流，完整保留原站首页、搜索框、导航栏、关注动态和创作者主页，让内容平台回到「主动获取」而非「被动刷流」的状态。
 
-> **1.3.2**　区分 YouTube 侧栏 Shorts 推荐流与单条短视频链接、优化 X 帖子页虚拟滚动下的推荐隐藏，并移除无作用的 B 站/抖音子域名匹配。更新后请刷新已打开的页面。详见 [CHANGELOG.md](./CHANGELOG.md)。
+> **1.3.3**　修复部分 YouTube Shorts 在 `/watch` 被服务端 `303` 弹回导致的无限重定向黑屏问题，修复侧栏 Shorts 识别与内嵌评论区解除隐藏问题。更新后请刷新已打开的页面。详见 [CHANGELOG.md](./CHANGELOG.md)。
 
 ## 设计原则
 
@@ -53,7 +53,7 @@ OffFeed 是一款轻量、零依赖的桌面浏览器用户脚本。它只隐藏
 
 - 脚本根据网址和当前激活标签在 `<html>` 上切换状态标记，由原生 CSS 控制推荐区显隐。
 - 脚本会尝试暂停隐藏区域内正在播放的音视频，但网站仍可能在后台请求推荐数据，播放器自身的连播设置也保持不变。
-- YouTube 频道下的 Shorts 标签页和搜索结果仍会正常展示。打开单条 Shorts 时，脚本会自动转为同一视频的普通播放页并保留时间参数与评论链接；从侧栏进入 `/shorts` 推荐流时则直接隐藏并暂停，不会误播随机短视频。仅作用于 YouTube 桌面主站，不影响 Music 和 Studio。
+- YouTube 频道下的 Shorts 标签页和搜索结果仍会正常展示。打开单条 Shorts 时，脚本会优先转为普通播放页并保留时间参数与评论链接；若 YouTube 服务端 `303` 强制弹回 `/shorts/<id>`，则会放行该条短视频直接播放（避免重定向循环），但继续下滑到其他短视频仍会被隐藏并暂停。从侧栏进入 `/shorts` 推荐流时直接隐藏并暂停。仅作用于 YouTube 桌面主站，不影响 Music 和 Studio。
 - 脚本管理器可通过 GitHub 检查版本更新。
 - 仅面向桌面网页。不同账号的 A/B 实验、语言设置或站点改版可能导致漏隐藏或误隐藏。欢迎[提交问题或新站适配请求](https://github.com/jielosc/OffFeed/issues/new/choose)，反馈时请附上站点、页面路径与复现步骤，并删去登录参数与个人信息。
 

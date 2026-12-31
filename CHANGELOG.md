@@ -1,5 +1,11 @@
 # 更新日志
 
+## 1.3.3
+
+- 修复部分 YouTube Shorts 跳转 `/watch?v=<id>` 后被服务端 `303` 弹回 `/shorts/<id>` 导致的无限重定向黑屏：通过 `sessionStorage` 识别弹回并放行该条单视频正常播放，同时在用户继续下滑至其他短视频 ID 时重新隐藏推荐流。
+- 修复点击 YouTube 左侧栏 Shorts 入口时仍可能误跳至 `/watch` 播放页的问题：完整识别预填 `/shorts/<id>` 链接、侧栏容器 `title`/文本与 Shadow DOM 事件路径，并通过 `pointerdown` + `click` 提前捕获。
+- 修复 `yt-shorts` 规则在 `<ytd-shorts>` 内嵌 `<ytd-comments>` 时可能被误豁免的问题。
+
 ## 1.3.2
 
 - 优化 YouTube Shorts 跳转策略：从侧栏进入 `/shorts` 推荐流时保持隐藏并暂停，不再误转至随机短视频的普通播放页；主动打开单条 Shorts 链接仍正常转为 `/watch`。

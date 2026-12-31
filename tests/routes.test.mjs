@@ -7,12 +7,17 @@ const source = readFileSync(new URL('../OffFeed.user.js', import.meta.url), 'utf
 
 // Run the actual userscript against a minimal document. Only the page marker
 // and CSS may be changed. There is deliberately no container for a custom UI.
-function load(host, path, tabs = [], cells = null) {
+function load(host, path, tabs = [], cells = null, storage = new Map()) {
   let css, marker, refresh;
   const listeners = new Map();
   const location = new URL(path, 'https://' + host);
   const redirects = [];
   location.replace = url => redirects.push(new URL(url));
+  const sessionStorage = {
+    getItem: k => storage.has(k) ? storage.get(k) : null,
+    setItem: (k, v) => storage.set(k, String(v)),
+    removeItem: k => storage.delete(k)
+  };
   const root = {
     setAttribute(key, value) { assert.equal(key, 'data-offfeed'); marker = value; },
     removeAttribute(key) { assert.equal(key, 'data-offfeed'); marker = undefined; }
@@ -36,7 +41,7 @@ function load(host, path, tabs = [], cells = null) {
     }
   };
   runInNewContext(source, {
-    window, document, location, URL, MutationObserver, setInterval() {},
+    window, document, location, URL, sessionStorage, MutationObserver, setInterval() {},
     requestAnimationFrame: fn => fn(), GM_addStyle: text => { css = text; }
   });
   // Match the body element, not the "body" suffix in .topic-list-body.
@@ -180,28 +185,62 @@ test('YouTube /shorts feed redirect stays hidden instead of opening a random Sho
 
 test('YouTube sidebar Shorts click keeps direct /shorts/<id> hidden, specific card still converts', () => {
   const api = load('www.youtube.com', '/');
-  const sidebarLink = {
-    getAttribute(name) { return name === 'title' ? 'Shorts' : null; },
+  // Sidebar entry with prefetched /shorts/<id> href and title on renderer container.
+  const sidebarEntry = {
+    matches: sel => sel.includes('ytd-guide-entry-renderer'),
+    getAttribute: name => name === 'title' ? 'Shorts' : null,
+    querySelector: sel => sel === 'a' ? {
+      getAttribute: name => name === 'href' ? '/shorts/prefetched1' : null,
+      textContent: 'Shorts'
+    } : null,
     textContent: 'Shorts'
   };
-  api.emit('click', {
-    target: { closest: sel => sel.includes('ytd-guide-entry-renderer') ? sidebarLink : null }
+  api.emit('pointerdown', {
+    composedPath: () => [sidebarEntry],
+    target: { closest: sel => sel.includes('ytd-guide-entry-renderer') ? sidebarEntry : null }
   });
-  api.navigate('/shorts/random67890', 'yt-navigate-finish');
+  api.navigate('/shorts/prefetched1', 'yt-navigate-finish');
   assert.equal(api.mode(), 'yt-shorts');
   assert.equal(api.redirects.length, 0);
 
   // Clicking a specific Short card after leaving clears the sidebar guard.
   api.navigate('/results?search_query=music', 'yt-navigate-finish');
   api.emit('click', {
-    target: { closest: sel => sel.includes('ytd-guide-entry-renderer') ? sidebarLink : null }
+    composedPath: () => [sidebarEntry],
+    target: { closest: sel => sel.includes('ytd-guide-entry-renderer') ? sidebarEntry : null }
   });
   api.emit('click', {
+    composedPath: () => [],
     target: { closest: sel => sel === 'a[href^="/shorts/"]' ? {} : null }
   });
   api.navigate('/shorts/picked12345', 'yt-navigate-finish');
   assert.equal(api.redirects.length, 1);
   assert.equal(api.redirects[0].href, 'https://www.youtube.com/watch?v=picked12345');
+});
+
+test('YouTube yt-shorts CSS hides ytd-shorts even when it contains ytd-comments', () => {
+  const api = load('www.youtube.com', '/shorts');
+  const shortsRule = api.css.split('\n').find(line => line.startsWith('html[data-offfeed="yt-shorts"]'));
+  assert.ok(shortsRule);
+  assert.doesNotMatch(shortsRule, /ytd-comments/);
+});
+
+test('YouTube 303 bounce from /watch back to /shorts stops looping, plays that Short, and hides swipes to another Short', () => {
+  const storage = new Map();
+  // First visit redirects to /watch and records the attempted ID in sessionStorage.
+  const first = load('www.youtube.com', '/shorts/WCcVdI-3H1E', [], null, storage);
+  assert.equal(first.redirects.length, 1);
+  assert.equal(first.redirects[0].href, 'https://www.youtube.com/watch?v=WCcVdI-3H1E');
+
+  // YouTube responds 303 See Other back to /shorts/WCcVdI-3H1E (fresh document with same sessionStorage).
+  const bounced = load('www.youtube.com', '/shorts/WCcVdI-3H1E', [], null, storage);
+  assert.equal(bounced.redirects.length, 0);
+  assert.equal(bounced.mode(), 'native');
+
+  // Swiping to a different Short enters the hidden Shorts feed instead of looping or playing.
+  bounced.navigate('/shorts/nextRandom1', 'yt-navigate-finish');
+  assert.equal(bounced.redirects.length, 0);
+  assert.equal(bounced.mode(), 'yt-shorts');
 });
 
 test('X thread virtual scroll tracks Discover more position across unmounts and reflows', () => {

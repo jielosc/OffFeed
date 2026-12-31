@@ -23,7 +23,7 @@ console.log(`<!doctype html><meta charset="utf-8"><title>OffFeed · YouTube</tit
     <div id="related"><ytd-watch-next-secondary-results-renderer id="recommendations">Up next</ytd-watch-next-secondary-results-renderer></div>
   </div>
 </ytd-watch-flexy>
-<ytd-shorts id="shorts">Shorts feed</ytd-shorts>
+<ytd-shorts id="shorts"><ytd-comments>Shorts comments</ytd-comments>Shorts feed</ytd-shorts>
 <script>
 const fixture = new URL('https://www.youtube.com/');
 const replaced = [];

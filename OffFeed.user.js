@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OffFeed · 隐藏推荐流
 // @namespace    https://github.com/jielosc/OffFeed
-// @version      1.3.2
+// @version      1.3.3
 // @license      MIT
 // @author       jielosc
 // @homepageURL  https://github.com/jielosc/OffFeed
@@ -199,19 +199,58 @@
   // exempt the whole virtual list, leaving both cards and blank scroll space.
   const preserveComposer = ':not(:has([data-testid="tweetTextarea_0"],[data-testid="tweetButtonInline"]))';
   const preserveYouTube = ':not(:has(ytd-masthead,ytd-guide-renderer,yt-searchbox,ytd-playlist-panel-renderer,ytd-live-chat-frame,ytd-comments))';
+  const preserveYouTubeShorts = ':not(:has(ytd-masthead,ytd-guide-renderer,yt-searchbox))';
   const guards = {
     x: preserveComposer,
     yt: preserveYouTube,
+    'yt-shorts': preserveYouTubeShorts,
     linuxdo: ':not(.d-modal *,[role="dialog"] *,.search-menu *,.user-menu *,.sidebar-wrapper *,.topic-post *)',
     zhihu: ':not(.Topstory-follow *,.AppHeader *,.Modal *):not(:has(.AppHeader,.SearchBar,.Topstory-follow))'
   };
-  const feedSelector = key => ':is(' + rules[key].join(',') + ')' + (guards[site] || preserve);
+  const feedSelector = key => ':is(' + rules[key].join(',') + ')' + (guards[key] || guards[site] || preserve);
   const css = Object.keys(rules).filter(key => key.startsWith(site + '-')).map(key =>
     'html[data-offfeed="' + key + '"] ' + feedSelector(key) + ' { display:none !important; }'
   ).join('\n');
 
   let root, currentURL, page, mode, queued = false;
-  let cutY = null, shortsFeed = false, shortsNavAt = 0;
+  let cutY = null, shortsFeed = false, shortsNavAt = 0, allowedShort = null;
+  const SHORTS_TRY_KEY = 'offfeed:yt-short-try';
+  function getShortTry() {
+    try {
+      const raw = sessionStorage.getItem(SHORTS_TRY_KEY);
+      if (!raw) return null;
+      const [id, ts] = raw.split(':');
+      if (id && Date.now() - Number(ts) < 60000) return id;
+      sessionStorage.removeItem(SHORTS_TRY_KEY);
+    } catch {}
+    return null;
+  }
+  function setShortTry(id) {
+    try {
+      if (id) sessionStorage.setItem(SHORTS_TRY_KEY, id + ':' + Date.now());
+      else sessionStorage.removeItem(SHORTS_TRY_KEY);
+    } catch {}
+  }
+  function matchYouTubeSidebarShorts(event) {
+    const path = typeof event.composedPath === 'function' ? event.composedPath() : [event.target];
+    let entry = path.find(n => n?.matches?.('ytd-guide-entry-renderer, ytd-mini-guide-entry-renderer')) ||
+      event.target?.closest?.('ytd-guide-entry-renderer, ytd-mini-guide-entry-renderer') || null;
+    if (!entry) {
+      const inGuide = path.some(n => n?.matches?.('ytd-guide-renderer, ytd-mini-guide-renderer')) ||
+        Boolean(event.target?.closest?.('ytd-guide-renderer, ytd-mini-guide-renderer'));
+      if (!inGuide) return null;
+      entry = path.find(n => n?.matches?.('a, [role="link"], [role="button"]')) ||
+        event.target?.closest?.('a, [role="link"], [role="button"]') || null;
+      if (!entry) return null;
+    }
+    const link = entry.matches?.('a') ? entry : entry.querySelector?.('a');
+    const href = link?.getAttribute?.('href') || entry.getAttribute?.('href') || '';
+    const title = link?.getAttribute?.('title') || entry.getAttribute?.('title') ||
+      link?.getAttribute?.('aria-label') || entry.getAttribute?.('aria-label') || '';
+    const text = label(entry.querySelector?.('yt-formatted-string, .title') || link || entry);
+    return /^(?:https?:\/\/[^/]+)?\/shorts(?:[/?#]|$)/i.test(href) ||
+      /^shorts$/i.test(title.trim()) || text === 'shorts';
+  }
   const related = new Set();
   const cellY = cell => {
     const transform = cell.style?.transform || '';
@@ -266,26 +305,41 @@
       cutY = null;
       for (const cell of related) cell.removeAttribute('data-offfeed-related');
       related.clear();
+      const prevShort = allowedShort;
       currentURL = location.href;
       const url = new URL(currentURL);
       page = route(url);
-      // Keep a specific Short playable without entering the swipe feed,
-      // but keep sidebar /shorts entries hidden instead of opening a random Short.
+      // Convert a specific Short to /watch unless it came from the sidebar Shorts
+      // feed, or YouTube bounced /watch back to /shorts (e.g. HTTP 303).
       if (page === 'yt-shorts') {
         const match = url.pathname.match(/^\/shorts\/([\w-]{11})\/*$/);
-        if (!match || Date.now() - shortsNavAt < 4000) shortsFeed = true;
+        const id = match?.[1] || null;
+        if (!id || Date.now() - shortsNavAt < 10000 || (prevShort && id !== prevShort)) {
+          shortsFeed = true;
+          allowedShort = null;
+        }
         shortsNavAt = 0;
-        if (match && !shortsFeed) {
-          url.pathname = '/watch';
-          url.searchParams.set('v', match[1]);
-          location.replace(url.href);
+        if (id && !shortsFeed) {
+          if (id === allowedShort || getShortTry() === id) {
+            allowedShort = id;
+          } else {
+            allowedShort = null;
+            setShortTry(id);
+            url.pathname = '/watch';
+            url.searchParams.set('v', id);
+            location.replace(url.href);
+          }
         }
       } else {
         shortsFeed = false;
+        allowedShort = null;
+        if (page === 'yt-watch') setShortTry(null);
       }
     }
     let next = page;
-    if ((page === 'x-home' && !xForYou()) || (page === 'red-home' && redFollowing())) next = 'native';
+    if ((page === 'x-home' && !xForYou()) ||
+        (page === 'red-home' && redFollowing()) ||
+        (page === 'yt-shorts' && allowedShort)) next = 'native';
     if (next !== mode) {
       mode = next;
       if (mode === 'native') root.removeAttribute('data-offfeed');
@@ -314,17 +368,13 @@
       for (const event of ['yt-navigate-finish','yt-page-data-updated']) {
         document.addEventListener(event, sync, true);
       }
-      document.addEventListener('click', e => {
-        const nav = e.target?.closest?.('ytd-guide-entry-renderer a, ytd-mini-guide-entry-renderer a');
-        if (nav) {
-          const href = (nav.getAttribute?.('href') || '').replace(/\/+$/, '');
-          const isShorts = href === '/shorts' ||
-            (!href && (nav.getAttribute?.('title') === 'Shorts' || label(nav) === 'shorts'));
-          shortsNavAt = isShorts ? Date.now() : 0;
-        } else if (e.target?.closest?.('a[href^="/shorts/"]')) {
-          shortsNavAt = 0;
-        }
-      }, true);
+      const trackShortsNav = e => {
+        const sidebarShorts = matchYouTubeSidebarShorts(e);
+        if (sidebarShorts !== null) shortsNavAt = sidebarShorts ? Date.now() : 0;
+        else if (e.target?.closest?.('a[href^="/shorts/"]')) shortsNavAt = 0;
+      };
+      document.addEventListener('pointerdown', trackShortsNav, true);
+      document.addEventListener('click', trackShortsNav, true);
     }
     document.addEventListener('play', e => {
       const target = e.target;
