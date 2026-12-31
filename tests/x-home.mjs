@@ -10,6 +10,9 @@ console.log(`<!doctype html><meta charset="utf-8"><title>OffFeed · X regression
     <button role="tab" aria-selected="false">Following</button>
     <button role="tab" aria-selected="false">Pinned list</button>
   </div></nav>
+  <div id="notices">
+    <div role="status" id="unrelated"><button aria-label="Retry">Retry</button></div>
+  </div>
   <div data-testid="tweetTextarea_0" contenteditable="true">Composer</div>
   <section role="region"><h1>Timeline</h1>
     <div aria-label="Timeline" style="min-height:1600px" id="stream">
@@ -47,12 +50,27 @@ function check(hidden) {
     assert(visible(post) !== hidden, 'wrong post visibility: ' + post.textContent.trim().slice(0,20));
   }
   assert(visible(stream) !== hidden, 'empty scrolling timeline');
-  for (const control of document.querySelectorAll('#tabs, input, [contenteditable]')) {
+  for (const notice of document.querySelectorAll('.newPosts')) {
+    assert(visible(notice) !== hidden, 'new posts notification: ' + notice.firstChild.ariaLabel);
+  }
+  for (const control of document.querySelectorAll('#tabs, input, [contenteditable], #unrelated, #unrelated button')) {
     assert(visible(control), 'hidden native control');
   }
 }
 async function run() {
   check(true);
+  // Notifications arrive after the timeline mounts, outside the post list.
+  for (const label of ['New posts are available. Push the period key to go to the them.',
+                       '有新帖子可用', '有新的貼文', 'New Tweets are available.']) {
+    const notice = document.createElement('div');
+    notice.setAttribute('role', 'status');
+    notice.className = 'newPosts';
+    const button = document.createElement('button');
+    button.setAttribute('aria-label', label);
+    button.textContent = 'posted';
+    notice.append(button);
+    $('#notices').append(notice);
+  }
   stream.append(stream.lastElementChild.cloneNode(true));
   await redraw();
   check(true);
@@ -70,7 +88,7 @@ async function run() {
   locationFixture.pathname = '/search';
   window.dispatchEvent(new Event('popstate'));
   check(false);
-  report.textContent = 'PASS: X nested tabs, live cards, scroll height, controls, Following, lists, search';
+  report.textContent = 'PASS: X alerts, tabs, live cards, scroll height, controls, Following, lists, search';
 }
 run().catch(err => { report.textContent = 'FAIL: ' + err.message; });
 </script>`);

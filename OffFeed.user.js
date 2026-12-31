@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OffFeed · 隐藏推荐流
 // @namespace    https://github.com/jielosc/OffFeed
-// @version      1.1.1
+// @version      1.1.2
 // @author       jielosc
 // @homepageURL  https://github.com/jielosc/OffFeed
 // @supportURL   https://github.com/jielosc/OffFeed/issues
@@ -93,6 +93,11 @@
   // native control and let a more specific rule hide its individual feed cards.
   const preserve = ':not(:has(header,nav,[role="navigation"],[role="search"],[role="tablist"],[role="dialog"],input[type="search"],.bili-header,.bili-channel,.channel-container,#douyin-header,#douyin-navigation,[data-testid="tweetTextarea_0"]))';
   const douyinFeed = '#slidelist,.page-recommend-container,#sliderVideo,[data-e2e="feed-item"],[data-e2e="feed-active-video"],[data-e2e="jingxuan-feed"],.jingxuan-scroll-element .bigCardWaterfallContainer,.discover-video-card-item,.waterfall-videoCardContainer';
+  // The sticky new-posts prompt sits above the composer, outside the timeline.
+  // Collapse its hit area too, without hiding unrelated status messages.
+  const newPostsNotice = '[data-testid="primaryColumn"] [role="status"]:has(> :is(button,[role="button"]):is(' +
+    '[aria-label^="New posts" i],[aria-label^="New Tweets" i],' +
+    '[aria-label*="新帖"],[aria-label*="新貼文"],[aria-label*="新的貼文"],[aria-label*="新推文"]))';
   const rules = {
     'bili-home': [
       '.recommended-container_floor-aside', '.recommended-container', '.recommended-swipe',
@@ -114,7 +119,8 @@
       '[data-e2e="video-switch-prev-arrow"]', '.recommend-guide-mask'],
     'douyin-detail': ['[data-e2e="related-video"]', '[data-e2e="recommend-list"]',
       '.recommend-video-list', '.video-detail-recommend', '.xgplayer-recommend'],
-    'x-home': ['[data-testid="primaryColumn"] section[role="region"] > div[aria-label]',
+    'x-home': [newPostsNotice,
+      '[data-testid="primaryColumn"] section[role="region"] > div[aria-label]',
       '[data-testid="primaryColumn"] section[role="region"]:has([data-testid="cellInnerDiv"],article[data-testid="tweet"])',
       '[data-testid="primaryColumn"] [data-testid="cellInnerDiv"]',
       'main section[role="region"] [data-testid="tweet"]',
