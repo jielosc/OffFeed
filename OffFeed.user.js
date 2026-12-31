@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OffFeed · 隐藏推荐流
 // @namespace    https://github.com/jielosc/OffFeed
-// @version      1.1.0
+// @version      1.1.1
 // @author       jielosc
 // @homepageURL  https://github.com/jielosc/OffFeed
 // @supportURL   https://github.com/jielosc/OffFeed/issues
@@ -65,8 +65,10 @@
   const activeTab = '[aria-selected="true"],[aria-current="page"],[aria-current="true"],.active,.selected,.channel-active,.is-active';
   const label = node => (node?.textContent?.trim() || node?.getAttribute('aria-label') || '').replace(/\s+/g, '').toLowerCase();
   function xForYou() {
-    const bar = document.querySelector('[data-testid="primaryColumn"] [role="tablist"]') ||
-      document.querySelector('main header [role="tablist"], main [role="tablist"]');
+    // Posts can contain their own tab bars, even while the home tabs remount.
+    const homeTabs = '[role="tablist"]:not(article *,[data-testid="cellInnerDiv"] *,[role="dialog"] *)';
+    const bar = document.querySelector('[data-testid="primaryColumn"] ' + homeTabs) ||
+      document.querySelector('main ' + homeTabs);
     if (!bar) return true;
     const tabs = [...bar.querySelectorAll('[role="tab"]')];
     const selected = tabs.find(t => t.matches(activeTab));
@@ -113,6 +115,7 @@
     'douyin-detail': ['[data-e2e="related-video"]', '[data-e2e="recommend-list"]',
       '.recommend-video-list', '.video-detail-recommend', '.xgplayer-recommend'],
     'x-home': ['[data-testid="primaryColumn"] section[role="region"] > div[aria-label]',
+      '[data-testid="primaryColumn"] section[role="region"]:has([data-testid="cellInnerDiv"],article[data-testid="tweet"])',
       '[data-testid="primaryColumn"] [data-testid="cellInnerDiv"]',
       'main section[role="region"] [data-testid="tweet"]',
       '[data-testid="primaryColumn"] [data-testid="tweet"]'],
@@ -120,7 +123,11 @@
       '[data-testid="primaryColumn"] [data-testid="trend"]'],
     'x-post': ['[data-offfeed-related]']
   };
-  const feedSelector = key => ':is(' + rules[key].join(',') + ')' + preserve;
+  // X nests nav and tablist in individual posts. A single such post used to
+  // exempt the whole virtual list, leaving both cards and blank scroll space.
+  const preserveComposer = ':not(:has([data-testid="tweetTextarea_0"],[data-testid="tweetButtonInline"]))';
+  const feedSelector = key => ':is(' + rules[key].join(',') + ')' +
+    (key.startsWith('x-') ? preserveComposer : preserve);
   const css = Object.keys(rules).filter(key => key.startsWith(site + '-')).map(key =>
     'html[data-offfeed="' + key + '"] ' + feedSelector(key) + ' { display:none !important; }'
   ).join('\n');
