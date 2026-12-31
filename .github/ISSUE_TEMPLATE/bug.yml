@@ -1,0 +1,33 @@
+name: 页面适配问题
+description: 推荐仍然出现、正常内容消失或搜索无法使用
+title: "[适配] "
+body:
+  - type: dropdown
+    id: platform
+    attributes:
+      label: 平台
+      options:
+        - X
+        - B 站
+        - 小红书
+        - 抖音
+        - 其他
+    validations:
+      required: true
+  - type: input
+    id: path
+    attributes:
+      label: 页面路径
+      description: 只填写路径，请删除账号、令牌和查询参数。
+      placeholder: /explore
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现过程和预期效果
+      description: 在哪一步出现了什么现象？希望看到什么？请遮挡截图中的个人信息。
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: 浏览器、脚本管理器与 OffFeed 版本
