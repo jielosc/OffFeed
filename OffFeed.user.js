@@ -1,13 +1,17 @@
 // ==UserScript==
 // @name         OffFeed · 隐藏推荐流
 // @namespace    https://github.com/jielosc/OffFeed
-// @version      1.2.0
+// @version      1.3.0
 // @author       jielosc
 // @homepageURL  https://github.com/jielosc/OffFeed
 // @supportURL   https://github.com/jielosc/OffFeed/issues
 // @downloadURL  https://raw.githubusercontent.com/jielosc/OffFeed/main/OffFeed.user.js
 // @updateURL    https://raw.githubusercontent.com/jielosc/OffFeed/main/OffFeed.user.js
-// @description  隐藏 YouTube、X、B 站、小红书和抖音的推荐流。保留原生首页、导航、搜索框和关注列表。
+// @description  隐藏 Linux.do、知乎、YouTube、X、B 站、小红书和抖音的推荐流。保留原生首页、导航、搜索框和关注列表。
+// @match        https://linux.do/*
+// @match        https://www.zhihu.com/*
+// @match        https://zhihu.com/*
+// @match        https://zhuanlan.zhihu.com/*
 // @match        https://www.youtube.com/*
 // @match        https://youtube.com/*
 // @match        https://x.com/*
@@ -35,14 +39,28 @@
   if (window !== window.top) return;
 
   const host = location.hostname;
-  const site = host.endsWith('bilibili.com') ? 'bili' : host.endsWith('douyin.com') ? 'douyin' :
-    host.endsWith('xiaohongshu.com') ? 'red' : host.endsWith('youtube.com') ? 'yt' : 'x';
+  const site = {
+    'linux.do': 'linuxdo', 'zhihu.com': 'zhihu', 'bilibili.com': 'bili',
+    'douyin.com': 'douyin', 'xiaohongshu.com': 'red', 'youtube.com': 'yt',
+    'x.com': 'x', 'twitter.com': 'x'
+  }[host.split('.').slice(-2).join('.')];
+  if (!site) return;
 
   // Only identified recommendation surfaces opt in. The site's own header,
   // navigation, forms, menus, keyboard handlers and scroll containers stay intact.
   function route(url) {
     const path = url.pathname.replace(/\/+$/, '') || '/';
-    if (site === 'bili') {
+    if (site === 'linuxdo') {
+      // Category and tag URLs can also end in /latest or /top. Only match
+      // global discovery paths, never a suffix inside an explicit filter.
+      if (path === '/' || /^\/(?:latest|new|hot|top)(?:\/[^/]+)?$/.test(path)) return 'linuxdo-feed';
+      if (/^\/t\/(?:[^/]+\/)?\d+(?:\/|$)/.test(path)) return 'linuxdo-topic';
+    } else if (site === 'zhihu') {
+      if (host === 'zhuanlan.zhihu.com') return /^\/p\/\d+/.test(path) ? 'zhihu-reading' : 'native';
+      if (path === '/' || path === '/recommend') return 'zhihu-home';
+      if (path === '/hot' || path.startsWith('/hot/')) return 'zhihu-hot';
+      if (/^\/(?:question|answer|p)\/\d+(?:\/|$)/.test(path)) return 'zhihu-reading';
+    } else if (site === 'bili') {
       if (host !== 'www.bilibili.com' && host !== 'bilibili.com') return 'native';
       if (/^\/(?:index(?:\.html?)?)?$/i.test(path)) return 'bili-home';
       if (/^\/(?:v\/popular|popular|ranking)(?:\/|$)/.test(path)) return 'bili-hot';
@@ -105,6 +123,25 @@
     '[aria-label^="New posts" i],[aria-label^="New Tweets" i],' +
     '[aria-label*="新帖"],[aria-label*="新貼文"],[aria-label*="新的貼文"],[aria-label*="新推文"]))';
   const rules = {
+    'linuxdo-feed': [
+      '#list-area .topic-list', '.discovery-list-container .topic-list',
+      '#main-outlet .topic-list-body', '#main-outlet .topic-list-item',
+      '#main-outlet .latest-topic-list', '#main-outlet .top-topic-list',
+      '#list-area .show-more', '.discovery-list-container .show-more',
+      '#list-area .load-more-sentinel', '.discovery-list-container .load-more-sentinel'
+    ],
+    'linuxdo-topic': [
+      '#suggested-topics', '#related-topics', '.more-topics__list',
+      '.more-topics__container .topic-list', '.suggested-topics-message'
+    ],
+    // The Follow feed uses .TopstoryItem too. Match the recommendation
+    // variant explicitly so changing tabs works even during a partial render.
+    'zhihu-home': ['.Topstory-recommend', '.TopstoryItem-isRecommend'],
+    'zhihu-hot': ['.Topstory-hot .HotList-list', '.HotList .HotItem'],
+    'zhihu-reading': [
+      '.Question-sideColumn .RelatedQuestions', '.Question-sideColumn [aria-label="相关问题"]',
+      '.Question-sideColumn [aria-label="相關問題"]', '.Recommendations-Main', '.Recommendations-List'
+    ],
     // YouTube reuses the same grid for Home, subscriptions and channel videos.
     // Hide only the contents, leaving the native filter bar and guide intact.
     'yt-home': [
@@ -154,8 +191,13 @@
   // exempt the whole virtual list, leaving both cards and blank scroll space.
   const preserveComposer = ':not(:has([data-testid="tweetTextarea_0"],[data-testid="tweetButtonInline"]))';
   const preserveYouTube = ':not(:has(ytd-masthead,ytd-guide-renderer,yt-searchbox,ytd-playlist-panel-renderer,ytd-live-chat-frame,ytd-comments))';
-  const feedSelector = key => ':is(' + rules[key].join(',') + ')' +
-    (key.startsWith('x-') ? preserveComposer : key.startsWith('yt-') ? preserveYouTube : preserve);
+  const guards = {
+    x: preserveComposer,
+    yt: preserveYouTube,
+    linuxdo: ':not(.d-modal *,[role="dialog"] *,.search-menu *,.user-menu *,.sidebar-wrapper *,.topic-post *)',
+    zhihu: ':not(.Topstory-follow *,.AppHeader *,.Modal *):not(:has(.AppHeader,.SearchBar,.Topstory-follow))'
+  };
+  const feedSelector = key => ':is(' + rules[key].join(',') + ')' + (guards[site] || preserve);
   const css = Object.keys(rules).filter(key => key.startsWith(site + '-')).map(key =>
     'html[data-offfeed="' + key + '"] ' + feedSelector(key) + ' { display:none !important; }'
   ).join('\n');

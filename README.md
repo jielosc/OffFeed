@@ -2,22 +2,24 @@
 
 # OffFeed
 
-**保留原来的首页，藏起推荐流。**
+**Keep the platform. Lose the feed.**
 
-YouTube · X · B 站 · 小红书 · 抖音　｜　桌面浏览器用户脚本
+Linux.do · 知乎 · YouTube · X · B 站 · 小红书 · 抖音
 
 [**安装或更新 OffFeed ↗**](https://raw.githubusercontent.com/jielosc/OffFeed/main/OffFeed.user.js)　 · 　[查看源码](./OffFeed.user.js)　 · 　[反馈问题](https://github.com/jielosc/OffFeed/issues/new/choose)
 
 </div>
 
-打开网站，继续用熟悉的搜索框、导航栏和账号菜单。OffFeed 只隐藏推荐区，保留原来的首页。搜索结果、关注动态和作者作品均不设条数上限。
+OffFeed 是一款桌面浏览器用户脚本。它隐藏推荐流，保留网站原来的首页、搜索框、导航栏和账号菜单。搜索结果、关注动态和作者作品均不设条数上限。
 
-> **1.2.0 新增 YouTube**　更新后请允许脚本在 YouTube 运行，并刷新已打开的页面。单条 Shorts 链接会在 YouTube 普通播放器中打开，便于看完就停。
+> **1.3.0 新增 Linux.do 和知乎**　更新时请确认脚本管理器新增的站点权限，然后刷新已打开的页面。
 
 ## 支持的网站
 
 | 网站 | 隐藏的内容 | 保留的原站功能 |
 | --- | --- | --- |
+| [Linux.do](https://linux.do/) | 首页、全站「最新」「新」「热门」「排行榜」列表及帖底推荐 | 搜索、类别、标签、未读、我的帖子、已读、书签、通知、正文和回复 |
+| [知乎](https://www.zhihu.com/) | 首页推荐、热榜、部分相关问题和专栏底部推荐 | 搜索、关注、作者主页、问题、回答、评论和专栏正文 |
 | [YouTube](https://www.youtube.com/) | 首页视频和 Shorts 推荐流、播放页相关推荐及部分片尾推荐 | 搜索、侧栏、订阅、频道作品、历史记录、播放列表、评论与直播聊天 |
 | [X](https://x.com/home) | 「为你推荐」里的帖子、探索页的推荐条目及部分帖子下方的推荐 | 发帖框、搜索、左右侧栏和时间线标签。点击「正在关注」或置顶列表即可阅读 |
 | [B 站](https://www.bilibili.com/) | 首页推荐轮播与视频卡片、部分热门和播放页推荐 | 顶栏、分区、搜索、动态、历史和 UP 主空间 |
@@ -49,8 +51,9 @@ node --check OffFeed.user.js
 node --test tests/routes.test.mjs
 node tests/x-home.mjs > x-home.html
 node tests/youtube.mjs > youtube.html
+node tests/communities.mjs > communities.html
 ```
 
-用浏览器打开生成的两个 HTML 文件，页面应显示 `PASS`。这两项测试使用本地模拟页面，覆盖 X 的标签切换与新帖提醒、YouTube 的动态推荐、隐藏视频的暂停、订阅和播放列表等场景。
+用浏览器打开生成的三个 HTML 文件，页面应显示 `PASS`。这些测试使用本地模拟页面，覆盖 X 的标签切换与新帖提醒、YouTube 的动态推荐和播放列表、Linux.do 的分类与话题回复，以及知乎的热榜、关注和问答。
 
 手动检查时，先确认首页搜索框可输入、账号菜单可打开，再进入搜索结果和作者主页。X 和小红书在同一网址切换标签时也要检查关注内容能否正常显示。最后用浏览器后退，确认推荐流再次隐藏。

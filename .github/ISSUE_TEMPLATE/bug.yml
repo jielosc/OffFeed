@@ -7,6 +7,8 @@ body:
     attributes:
       label: 平台
       options:
+        - Linux.do
+        - 知乎
         - YouTube
         - X
         - B 站

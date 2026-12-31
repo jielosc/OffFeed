@@ -35,7 +35,8 @@ function load(host, path, tabs = []) {
     window, document, location, URL, MutationObserver, setInterval() {},
     requestAnimationFrame: fn => fn(), GM_addStyle: text => { css = text; }
   });
-  assert.doesNotMatch(css, /\bbody\b|overflow\s*:\s*hidden|pointer-events\s*:\s*none|visibility\s*:\s*hidden/i);
+  // Match the body element, not the "body" suffix in .topic-list-body.
+  assert.doesNotMatch(css, /(?<![\w.-])body(?![\w-])|overflow\s*:\s*hidden|pointer-events\s*:\s*none|visibility\s*:\s*hidden/i);
   for (const name of ['keydown','keyup','keypress','wheel','touchmove','ended']) assert.ok(!listeners.has(name));
   return {
     mode: () => marker || 'native',
@@ -45,6 +46,22 @@ function load(host, path, tabs = []) {
 }
 
 const cases = {
+  'linux.do': {
+    'linuxdo-feed': ['/', '/?page=1', '/latest', '/latest?order=views', '/new', '/hot/', '/top?period=monthly', '/top/weekly'],
+    'linuxdo-topic': ['/t/topic/123', '/t/topic/123/8', '/t/123', '/t/example/123?u=example'],
+    native: ['/search?q=latest', '/categories', '/c/develop/4', '/c/dev/4/l/latest', '/tag/ai',
+      '/tags/c/dev/4/ai/l/top', '/bookmarks', '/my/bookmarks', '/u/example/bookmarks',
+      '/u/example/notifications', '/my/messages', '/unread', '/unseen', '/posted', '/read', '/u/example/activity', '/filter?q=tag%3Aai']
+  },
+  'www.zhihu.com': {
+    'zhihu-home': ['/', '/?utm_source=example', '/recommend'],
+    'zhihu-hot': ['/hot', '/hot?list=all', '/hot/weekly'],
+    'zhihu-reading': ['/question/123', '/question/123/answer/456', '/answer/456'],
+    native: ['/follow', '/follow?type=all', '/search?q=example', '/people/example/answers', '/topic/42',
+      '/collection/123', '/messages', '/notifications', '/settings/account', '/signin']
+  },
+  'zhihu.com': { 'zhihu-home': ['/'], native: ['/follow'] },
+  'zhuanlan.zhihu.com': { 'zhihu-reading': ['/p/123', '/p/123?source=share'], native: ['/', '/example', '/write'] },
   'www.youtube.com': {
     'yt-home': ['/', '/?app=desktop', '/feed/home'],
     'yt-watch': ['/watch?v=abcdefghijk', '/watch?v=abcdefghijk&list=PL123', '/live/abcdefghijk'],
