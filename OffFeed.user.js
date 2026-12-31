@@ -1,13 +1,15 @@
 // ==UserScript==
 // @name         OffFeed · 隐藏推荐流
 // @namespace    https://github.com/jielosc/OffFeed
-// @version      1.1.2
+// @version      1.2.0
 // @author       jielosc
 // @homepageURL  https://github.com/jielosc/OffFeed
 // @supportURL   https://github.com/jielosc/OffFeed/issues
 // @downloadURL  https://raw.githubusercontent.com/jielosc/OffFeed/main/OffFeed.user.js
 // @updateURL    https://raw.githubusercontent.com/jielosc/OffFeed/main/OffFeed.user.js
-// @description  隐藏 X、B 站、小红书和抖音的推荐流。保留网站原生首页、导航、搜索框和关注列表。
+// @description  隐藏 YouTube、X、B 站、小红书和抖音的推荐流。保留原生首页、导航、搜索框和关注列表。
+// @match        https://www.youtube.com/*
+// @match        https://youtube.com/*
 // @match        https://x.com/*
 // @match        https://www.x.com/*
 // @match        https://twitter.com/*
@@ -34,7 +36,7 @@
 
   const host = location.hostname;
   const site = host.endsWith('bilibili.com') ? 'bili' : host.endsWith('douyin.com') ? 'douyin' :
-    host.endsWith('xiaohongshu.com') ? 'red' : 'x';
+    host.endsWith('xiaohongshu.com') ? 'red' : host.endsWith('youtube.com') ? 'yt' : 'x';
 
   // Only identified recommendation surfaces opt in. The site's own header,
   // navigation, forms, menus, keyboard handlers and scroll containers stay intact.
@@ -53,6 +55,10 @@
       if (/^\d+$/.test(url.searchParams.get('modal_id') || '') || /^\/(?:video|note)\//.test(path)) return 'douyin-detail';
       if (/^\/(?:home|recommend|discover|jingxuan|jingxuanfeed|hot|hotspot|explore|trending)?$/.test(path) ||
           /^\/(jingxuan|recommend|hot)\//.test(path)) return 'douyin-home';
+    } else if (site === 'yt') {
+      if (path === '/' || path === '/feed/home') return 'yt-home';
+      if (path === '/watch' || path.startsWith('/live/')) return 'yt-watch';
+      if (path === '/shorts' || /^\/shorts\/[\w-]{11}$/.test(path)) return 'yt-shorts';
     } else {
       if (path === '/' || path === '/home') return 'x-home';
       if (/^\/(?:explore|i\/(?:explore|trending|videos))(?=\/|$)/.test(path)) return 'x-explore';
@@ -99,6 +105,21 @@
     '[aria-label^="New posts" i],[aria-label^="New Tweets" i],' +
     '[aria-label*="新帖"],[aria-label*="新貼文"],[aria-label*="新的貼文"],[aria-label*="新推文"]))';
   const rules = {
+    // YouTube reuses the same grid for Home, subscriptions and channel videos.
+    // Hide only the contents, leaving the native filter bar and guide intact.
+    'yt-home': [
+      'ytd-browse[page-subtype="home"] ytd-rich-grid-renderer > #contents',
+      'ytd-browse:not([page-subtype]) ytd-rich-grid-renderer > #contents',
+      'ytd-browse[page-subtype="home"] ytd-rich-item-renderer',
+      'ytd-browse[page-subtype="home"] ytd-rich-section-renderer',
+      'ytd-browse[page-subtype="home"] ytd-reel-shelf-renderer',
+      'ytd-browse[page-subtype="home"] ytd-rich-grid-row'
+    ],
+    'yt-watch': [
+      'ytd-watch-flexy #related', 'ytd-watch-flexy ytd-watch-next-secondary-results-renderer',
+      'ytd-watch-flexy #movie_player .ytp-videowall-still'
+    ],
+    'yt-shorts': ['ytd-shorts', 'ytd-reel-video-renderer'],
     'bili-home': [
       '.recommended-container_floor-aside', '.recommended-container', '.recommended-swipe',
       '.bili-feed4-layout .feed-card', '.bili-feed4-layout .bili-video-card',
@@ -132,8 +153,9 @@
   // X nests nav and tablist in individual posts. A single such post used to
   // exempt the whole virtual list, leaving both cards and blank scroll space.
   const preserveComposer = ':not(:has([data-testid="tweetTextarea_0"],[data-testid="tweetButtonInline"]))';
+  const preserveYouTube = ':not(:has(ytd-masthead,ytd-guide-renderer,yt-searchbox,ytd-playlist-panel-renderer,ytd-live-chat-frame,ytd-comments))';
   const feedSelector = key => ':is(' + rules[key].join(',') + ')' +
-    (key.startsWith('x-') ? preserveComposer : preserve);
+    (key.startsWith('x-') ? preserveComposer : key.startsWith('yt-') ? preserveYouTube : preserve);
   const css = Object.keys(rules).filter(key => key.startsWith(site + '-')).map(key =>
     'html[data-offfeed="' + key + '"] ' + feedSelector(key) + ' { display:none !important; }'
   ).join('\n');
@@ -169,7 +191,18 @@
       for (const cell of related) cell.removeAttribute('data-offfeed-related');
       related.clear();
       currentURL = location.href;
-      page = route(new URL(currentURL));
+      const url = new URL(currentURL);
+      page = route(url);
+      // Keep a specific Short playable without entering the swipe feed.
+      // Replacing the history entry lets Back return to the originating page.
+      if (page === 'yt-shorts') {
+        const match = url.pathname.match(/^\/shorts\/([\w-]{11})\/*$/);
+        if (match) {
+          url.pathname = '/watch';
+          url.searchParams.set('v', match[1]);
+          location.replace(url.href);
+        }
+      }
     }
     let next = page;
     if ((page === 'x-home' && !xForYou()) || (page === 'red-home' && redFollowing())) next = 'native';
@@ -197,6 +230,11 @@
     sync();
     for (const event of ['popstate','hashchange','pageshow']) window.addEventListener(event,sync);
     window.navigation?.addEventListener('currententrychange',queue);
+    if (site === 'yt') {
+      for (const event of ['yt-navigate-finish','yt-page-data-updated']) {
+        document.addEventListener(event, sync, true);
+      }
+    }
     document.addEventListener('play', e => {
       if (!(e.target instanceof HTMLMediaElement)) return;
       if (currentURL !== location.href) sync();

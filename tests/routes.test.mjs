@@ -11,6 +11,8 @@ function load(host, path, tabs = []) {
   let css, marker, refresh;
   const listeners = new Map();
   const location = new URL(path, 'https://' + host);
+  const redirects = [];
+  location.replace = url => redirects.push(new URL(url));
   const root = {
     setAttribute(key, value) { assert.equal(key, 'data-offfeed'); marker = value; },
     removeAttribute(key) { assert.equal(key, 'data-offfeed'); marker = undefined; }
@@ -37,12 +39,21 @@ function load(host, path, tabs = []) {
   for (const name of ['keydown','keyup','keypress','wheel','touchmove','ended']) assert.ok(!listeners.has(name));
   return {
     mode: () => marker || 'native',
-    navigate(path) { location.href = new URL(path, location).href; listeners.get('popstate')(); },
-    refresh, css
+    navigate(path, event = 'popstate') { location.href = new URL(path, location).href; listeners.get(event)(); },
+    refresh, css, redirects
   };
 }
 
 const cases = {
+  'www.youtube.com': {
+    'yt-home': ['/', '/?app=desktop', '/feed/home'],
+    'yt-watch': ['/watch?v=abcdefghijk', '/watch?v=abcdefghijk&list=PL123', '/live/abcdefghijk'],
+    'yt-shorts': ['/shorts', '/shorts/'],
+    native: ['/results?search_query=music', '/feed/subscriptions', '/feed/history', '/feed/playlists',
+      '/feed/you', '/playlist?list=WL', '/playlist?list=PL123', '/@creator', '/@creator/videos',
+      '/@creator/shorts', '/channel/UC123/shorts', '/embed/abcdefghijk', '/shorts/invalid']
+  },
+  'youtube.com': { 'yt-home': ['/'], native: ['/feed/subscriptions'] },
   'x.com': {
     'x-home': ['/', '/home', '/home#offfeed-follow'],
     'x-explore': ['/explore', '/explore/tabs/trending'],
@@ -79,9 +90,39 @@ for (const [host, modes] of Object.entries(cases)) {
       assert.equal(api.mode(), 'native');
       api.navigate(path);
       assert.equal(api.mode(), expected);
+      assert.equal(api.redirects.length, 0);
     });
   }
 }
+
+test('YouTube desktop matches only, no Music or Studio wildcard', () => {
+  const matches = [...source.matchAll(/^\/\/ @match\s+(\S*youtube\.com\S*)/gm)].map(m => m[1]);
+  assert.deepEqual(matches.sort(), ['https://www.youtube.com/*','https://youtube.com/*']);
+});
+
+test('a single Short opens in the regular player and keeps timestamp and comment', () => {
+  const api = load('www.youtube.com', '/shorts/a-b_cdef123/?t=23&lc=example&v=wrong#note');
+  assert.equal(api.redirects.length, 1);
+  const [dest] = api.redirects;
+  assert.equal(dest.href, 'https://www.youtube.com/watch?t=23&lc=example&v=a-b_cdef123#note');
+  api.navigate(dest.href, 'yt-navigate-finish');
+  assert.equal(api.mode(), 'yt-watch');
+  assert.equal(api.redirects.length, 1);
+});
+
+test('YouTube SPA transitions and repeated events issue only one redirect', () => {
+  const api = load('www.youtube.com', '/');
+  api.navigate('/feed/subscriptions', 'yt-navigate-finish');
+  assert.equal(api.mode(), 'native');
+  api.navigate('/shorts/abcdefghijk', 'yt-page-data-updated');
+  api.navigate('/shorts/abcdefghijk', 'yt-navigate-finish');
+  assert.equal(api.redirects.length, 1);
+  assert.equal(api.redirects[0].href, 'https://www.youtube.com/watch?v=abcdefghijk');
+  api.navigate('/@creator/shorts', 'yt-navigate-finish');
+  assert.equal(api.mode(), 'native');
+  api.navigate('/');
+  assert.equal(api.mode(), 'yt-home');
+});
 
 for (const [host, route, labels] of [
   ['x.com', '/home', ['For you', 'Following', 'List']],

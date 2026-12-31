@@ -7,6 +7,7 @@ body:
     attributes:
       label: 平台
       options:
+        - YouTube
         - X
         - B 站
         - 小红书
