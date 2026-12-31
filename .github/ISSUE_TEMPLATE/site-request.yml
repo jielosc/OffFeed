@@ -1,0 +1,23 @@
+name: 新增网站适配
+description: 希望 OffFeed 支持新的桌面网站
+title: "[适配请求] "
+body:
+  - type: input
+    id: site
+    attributes:
+      label: 网站名称与主域名
+      placeholder: 例如：Example (https://example.com)
+    validations:
+      required: true
+  - type: textarea
+    id: feed
+    attributes:
+      label: 需要隐藏的推荐流页面与区域
+      description: 列出具体路径（如首页、热门页、侧栏相关推荐等）。
+    validations:
+      required: true
+  - type: textarea
+    id: keep
+    attributes:
+      label: 需要保留的原站功能
+      description: 例如搜索框、关注列表、个人主页、频道或分类页等。

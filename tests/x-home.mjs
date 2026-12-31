@@ -88,7 +88,29 @@ async function run() {
   locationFixture.pathname = '/search';
   window.dispatchEvent(new Event('popstate'));
   check(false);
-  report.textContent = 'PASS: X alerts, tabs, live cards, scroll height, controls, Following, lists, search';
+  // Virtualized thread page: Discover more heading unmounts while scrolling down.
+  stream.innerHTML = '';
+  const cell = (y, html) => {
+    const el = document.createElement('div');
+    el.setAttribute('data-testid', 'cellInnerDiv');
+    el.style.transform = 'translateY(' + y + 'px)';
+    el.innerHTML = html;
+    stream.append(el);
+    return el;
+  };
+  const reply = cell(400, '<article data-testid="tweet">Reply</article>');
+  const heading = cell(1200, '<h2>Discover more</h2>');
+  const rec1 = cell(1600, '<article data-testid="tweet">Suggested 1</article>');
+  const outOfOrder = cell(800, '<article data-testid="tweet">Earlier reply</article>');
+  locationFixture.pathname = '/sample/status/42';
+  window.dispatchEvent(new Event('popstate'));
+  assert(visible(reply) && visible(outOfOrder), 'replies above Discover more should stay visible');
+  assert(!visible(heading) && !visible(rec1), 'Discover more and related cards should hide');
+  heading.remove();
+  const rec2 = cell(2000, '<article data-testid="tweet">Suggested 2</article>');
+  await redraw();
+  assert(!visible(rec2), 'late related card after unmounted heading should hide');
+  report.textContent = 'PASS: X alerts, tabs, live cards, scroll height, controls, Following, lists, search, thread';
 }
 run().catch(err => { report.textContent = 'FAIL: ' + err.message; });
 </script>`);

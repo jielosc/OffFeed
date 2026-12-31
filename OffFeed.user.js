@@ -1,12 +1,14 @@
 // ==UserScript==
 // @name         OffFeed · 隐藏推荐流
 // @namespace    https://github.com/jielosc/OffFeed
-// @version      1.3.1
+// @version      1.3.2
+// @license      MIT
 // @author       jielosc
 // @homepageURL  https://github.com/jielosc/OffFeed
 // @supportURL   https://github.com/jielosc/OffFeed/issues
 // @downloadURL  https://raw.githubusercontent.com/jielosc/OffFeed/main/OffFeed.user.js
 // @updateURL    https://raw.githubusercontent.com/jielosc/OffFeed/main/OffFeed.user.js
+// @icon         data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="%23111827"/><rect x="14" y="20" width="36" height="24" rx="12" fill="%23374151"/><circle cx="26" cy="32" r="8" fill="%23F9FAFB"/></svg>
 // @description  隐藏 Linux.do、知乎、YouTube、X、B 站、小红书和抖音的推荐流。保留原生首页、导航、搜索框和关注列表。
 // @match        https://linux.do/*
 // @match        https://www.zhihu.com/*
@@ -20,15 +22,10 @@
 // @match        https://www.twitter.com/*
 // @match        https://bilibili.com/*
 // @match        https://www.bilibili.com/*
-// @match        https://search.bilibili.com/*
-// @match        https://space.bilibili.com/*
-// @match        https://t.bilibili.com/*
-// @match        https://live.bilibili.com/*
 // @match        https://www.xiaohongshu.com/*
 // @match        https://xiaohongshu.com/*
 // @match        https://www.douyin.com/*
 // @match        https://douyin.com/*
-// @match        https://live.douyin.com/*
 // @run-at       document-start
 // @noframes
 // @grant        GM_addStyle
@@ -214,18 +211,43 @@
   ).join('\n');
 
   let root, currentURL, page, mode, queued = false;
+  let cutY = null, shortsFeed = false, shortsNavAt = 0;
   const related = new Set();
+  const cellY = cell => {
+    const transform = cell.style?.transform || '';
+    const match = transform.match(/translateY\(([-\d.]+)px\)/i) ||
+      transform.match(/translate(?:3d)?\([^,]+,\s*([-\d.]+)px/i);
+    return match ? parseFloat(match[1]) : null;
+  };
   function trimThread() {
     const column = document.querySelector('[data-testid="primaryColumn"]');
     if (!column) return;
-    let after = false;
-    for (const cell of column.querySelectorAll('[data-testid="cellInnerDiv"]')) {
-      const heading = cell.querySelector('h2,[role="heading"]');
+    const cells = [...column.querySelectorAll('[data-testid="cellInnerDiv"]')];
+    let headingIndex = -1;
+    for (let i = 0; i < cells.length; i++) {
+      const heading = cells[i].querySelector('h2,[role="heading"]');
       if (heading && !heading.closest('article') &&
-          /^(discovermore|moreposts|探索更多|发现更多|發現更多|更多推文|更多貼文|相关推荐|相關推薦)$/.test(label(heading))) after = true;
-      if (after && !related.has(cell)) {
-        cell.setAttribute('data-offfeed-related', '');
-        related.add(cell);
+          /^(discovermore|moreposts|探索更多|发现更多|發現更多|更多推文|更多貼文|相关推荐|相關推薦)$/.test(label(heading))) {
+        headingIndex = i;
+        const y = cellY(cells[i]);
+        if (y !== null) cutY = y;
+        break;
+      }
+    }
+    for (let i = 0; i < cells.length; i++) {
+      const cell = cells[i];
+      const y = cellY(cell);
+      const isRelated = cutY !== null && y !== null
+        ? y >= cutY
+        : headingIndex !== -1 && i >= headingIndex;
+      if (isRelated) {
+        if (!related.has(cell)) {
+          cell.setAttribute('data-offfeed-related', '');
+          related.add(cell);
+        }
+      } else if (related.has(cell)) {
+        cell.removeAttribute('data-offfeed-related');
+        related.delete(cell);
       }
     }
     for (const cell of related) if (!cell.isConnected) related.delete(cell);
@@ -241,20 +263,25 @@
   function sync() {
     queued = false;
     if (location.href !== currentURL) {
+      cutY = null;
       for (const cell of related) cell.removeAttribute('data-offfeed-related');
       related.clear();
       currentURL = location.href;
       const url = new URL(currentURL);
       page = route(url);
-      // Keep a specific Short playable without entering the swipe feed.
-      // Replacing the history entry lets Back return to the originating page.
+      // Keep a specific Short playable without entering the swipe feed,
+      // but keep sidebar /shorts entries hidden instead of opening a random Short.
       if (page === 'yt-shorts') {
         const match = url.pathname.match(/^\/shorts\/([\w-]{11})\/*$/);
-        if (match) {
+        if (!match || Date.now() - shortsNavAt < 4000) shortsFeed = true;
+        shortsNavAt = 0;
+        if (match && !shortsFeed) {
           url.pathname = '/watch';
           url.searchParams.set('v', match[1]);
           location.replace(url.href);
         }
+      } else {
+        shortsFeed = false;
       }
     }
     let next = page;
@@ -287,11 +314,23 @@
       for (const event of ['yt-navigate-finish','yt-page-data-updated']) {
         document.addEventListener(event, sync, true);
       }
+      document.addEventListener('click', e => {
+        const nav = e.target?.closest?.('ytd-guide-entry-renderer a, ytd-mini-guide-entry-renderer a');
+        if (nav) {
+          const href = (nav.getAttribute?.('href') || '').replace(/\/+$/, '');
+          const isShorts = href === '/shorts' ||
+            (!href && (nav.getAttribute?.('title') === 'Shorts' || label(nav) === 'shorts'));
+          shortsNavAt = isShorts ? Date.now() : 0;
+        } else if (e.target?.closest?.('a[href^="/shorts/"]')) {
+          shortsNavAt = 0;
+        }
+      }, true);
     }
     document.addEventListener('play', e => {
-      if (!(e.target instanceof HTMLMediaElement)) return;
+      const target = e.target;
+      if (!target || (target.tagName !== 'VIDEO' && target.tagName !== 'AUDIO')) return;
       if (currentURL !== location.href) sync();
-      pauseHidden(e.target);
+      pauseHidden(target);
     },true);
     // CSS applies to newly inserted cards without observing the entire feed.
     // Only tabs shared by multiple views need extra state detection.
@@ -301,7 +340,7 @@
         if (page === 'x-post') { queue(); return; }
         if (page !== 'x-home' && page !== 'red-home') return;
         if (records.some(r => r.type === 'childList' ||
-            r.target.closest('[role=tablist],.channel-container,#channel-container,.channel-list,.side-bar'))) queue();
+            r.target.closest?.('[role=tablist],.channel-container,#channel-container,.channel-list,.side-bar'))) queue();
       });
       observer.observe(root, {subtree:true,childList:true,attributes:true,
         attributeFilter:['aria-selected','aria-current','class']});

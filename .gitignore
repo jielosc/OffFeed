@@ -1,0 +1,8 @@
+# Generated browser regression pages
+x-home.html
+youtube.html
+communities.html
+
+# OS & editor files
+.DS_Store
+Thumbs.db

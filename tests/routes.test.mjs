@@ -7,7 +7,7 @@ const source = readFileSync(new URL('../OffFeed.user.js', import.meta.url), 'utf
 
 // Run the actual userscript against a minimal document. Only the page marker
 // and CSS may be changed. There is deliberately no container for a custom UI.
-function load(host, path, tabs = []) {
+function load(host, path, tabs = [], cells = null) {
   let css, marker, refresh;
   const listeners = new Map();
   const location = new URL(path, 'https://' + host);
@@ -26,7 +26,11 @@ function load(host, path, tabs = []) {
   const document = {
     documentElement: root,
     addEventListener(type, cb) { listeners.set(type, cb); },
-    querySelector(sel) { return sel.includes('tablist') && tabs.length ? { querySelectorAll: () => tabs } : null; },
+    querySelector(sel) {
+      if (sel.includes('tablist') && tabs.length) return { querySelectorAll: () => tabs };
+      if (sel === '[data-testid="primaryColumn"]' && cells) return { querySelectorAll: () => cells };
+      return null;
+    },
     querySelectorAll(sel) {
       return sel.includes('channel-container') ? [{ querySelectorAll: () => tabs.filter(t => t.selected) }] : [];
     }
@@ -41,6 +45,7 @@ function load(host, path, tabs = []) {
   return {
     mode: () => marker || 'native',
     navigate(path, event = 'popstate') { location.href = new URL(path, location).href; listeners.get(event)(); },
+    emit(event, payload) { listeners.get(event)?.(payload); },
     refresh, css, redirects
   };
 }
@@ -118,6 +123,22 @@ test('YouTube desktop matches only, no Music or Studio wildcard', () => {
   assert.deepEqual(matches.sort(), ['https://www.youtube.com/*','https://youtube.com/*']);
 });
 
+test('Bilibili and Douyin match only main hosts without idle subdomains', () => {
+  const bili = [...source.matchAll(/^\/\/ @match\s+(\S*bilibili\.com\S*)/gm)].map(m => m[1]);
+  const douyin = [...source.matchAll(/^\/\/ @match\s+(\S*douyin\.com\S*)/gm)].map(m => m[1]);
+  assert.deepEqual(bili.sort(), ['https://bilibili.com/*', 'https://www.bilibili.com/*']);
+  assert.deepEqual(douyin.sort(), ['https://douyin.com/*', 'https://www.douyin.com/*']);
+});
+
+test('userscript header declares MIT license and play handler works without global HTMLMediaElement', () => {
+  assert.match(source, /^\/\/ @license\s+MIT$/m);
+  const api = load('www.youtube.com', '/');
+  assert.doesNotThrow(() => {
+    api.emit('play', { target: { tagName: 'DIV' } });
+    api.emit('play', { target: { tagName: 'VIDEO', paused: true, isConnected: true } });
+  });
+});
+
 test('a single Short opens in the regular player and keeps timestamp and comment', () => {
   const api = load('www.youtube.com', '/shorts/a-b_cdef123/?t=23&lc=example&v=wrong#note');
   assert.equal(api.redirects.length, 1);
@@ -140,6 +161,99 @@ test('YouTube SPA transitions and repeated events issue only one redirect', () =
   assert.equal(api.mode(), 'native');
   api.navigate('/');
   assert.equal(api.mode(), 'yt-home');
+});
+
+test('YouTube /shorts feed redirect stays hidden instead of opening a random Short', () => {
+  const api = load('www.youtube.com', '/');
+  api.navigate('/shorts', 'yt-navigate-finish');
+  assert.equal(api.mode(), 'yt-shorts');
+  api.navigate('/shorts/random12345', 'yt-page-data-updated');
+  assert.equal(api.mode(), 'yt-shorts');
+  assert.equal(api.redirects.length, 0);
+  // Leaving the Shorts feed restores single-Short conversion.
+  api.navigate('/@creator/shorts', 'yt-navigate-finish');
+  assert.equal(api.mode(), 'native');
+  api.navigate('/shorts/specific123', 'yt-navigate-finish');
+  assert.equal(api.redirects.length, 1);
+  assert.equal(api.redirects[0].href, 'https://www.youtube.com/watch?v=specific123');
+});
+
+test('YouTube sidebar Shorts click keeps direct /shorts/<id> hidden, specific card still converts', () => {
+  const api = load('www.youtube.com', '/');
+  const sidebarLink = {
+    getAttribute(name) { return name === 'title' ? 'Shorts' : null; },
+    textContent: 'Shorts'
+  };
+  api.emit('click', {
+    target: { closest: sel => sel.includes('ytd-guide-entry-renderer') ? sidebarLink : null }
+  });
+  api.navigate('/shorts/random67890', 'yt-navigate-finish');
+  assert.equal(api.mode(), 'yt-shorts');
+  assert.equal(api.redirects.length, 0);
+
+  // Clicking a specific Short card after leaving clears the sidebar guard.
+  api.navigate('/results?search_query=music', 'yt-navigate-finish');
+  api.emit('click', {
+    target: { closest: sel => sel.includes('ytd-guide-entry-renderer') ? sidebarLink : null }
+  });
+  api.emit('click', {
+    target: { closest: sel => sel === 'a[href^="/shorts/"]' ? {} : null }
+  });
+  api.navigate('/shorts/picked12345', 'yt-navigate-finish');
+  assert.equal(api.redirects.length, 1);
+  assert.equal(api.redirects[0].href, 'https://www.youtube.com/watch?v=picked12345');
+});
+
+test('X thread virtual scroll tracks Discover more position across unmounts and reflows', () => {
+  const makeCell = (y, headingText = null) => {
+    const attrs = new Set();
+    return {
+      isConnected: true,
+      style: { transform: y === null ? '' : `translateY(${y}px)` },
+      querySelector: sel => headingText && sel.includes('heading') ? {
+        textContent: headingText,
+        getAttribute: () => null,
+        closest: () => null
+      } : null,
+      setAttribute: key => attrs.add(key),
+      removeAttribute: key => attrs.delete(key),
+      hasRelated: () => attrs.has('data-offfeed-related')
+    };
+  };
+  const replyTop = makeCell(400);
+  const heading = makeCell(1200, 'Discover more');
+  const related1 = makeCell(1600);
+  // Out-of-order reply mounted later in DOM but visually above Discover more.
+  const outOfOrderReply = makeCell(800);
+  const cells = [replyTop, heading, related1, outOfOrderReply];
+  const api = load('x.com', '/sample/status/42', [], cells);
+  assert.equal(api.mode(), 'x-post');
+  assert.equal(replyTop.hasRelated(), false);
+  assert.equal(outOfOrderReply.hasRelated(), false);
+  assert.equal(heading.hasRelated(), true);
+  assert.equal(related1.hasRelated(), true);
+
+  // Heading scrolls out of view and is unmounted; newly loaded related card stays hidden.
+  heading.isConnected = false;
+  const related2 = makeCell(2000);
+  cells.splice(0, cells.length, related1, related2);
+  api.refresh();
+  assert.equal(related1.hasRelated(), true);
+  assert.equal(related2.hasRelated(), true);
+
+  // Heading remounts lower after an expanded reply; cells above the new cutY are un-hidden.
+  const shiftedHeading = makeCell(1800, '发现更多');
+  cells.splice(0, cells.length, related1, shiftedHeading, related2);
+  api.refresh();
+  assert.equal(related1.hasRelated(), false);
+  assert.equal(shiftedHeading.hasRelated(), true);
+  assert.equal(related2.hasRelated(), true);
+
+  // Navigating to another post without Discover more resets cutY and clears previous markers.
+  cells.splice(0, cells.length, related1, related2);
+  api.navigate('/sample/status/99');
+  assert.equal(related1.hasRelated(), false);
+  assert.equal(related2.hasRelated(), false);
 });
 
 for (const [host, route, labels] of [

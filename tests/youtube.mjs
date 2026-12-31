@@ -26,6 +26,8 @@ console.log(`<!doctype html><meta charset="utf-8"><title>OffFeed · YouTube</tit
 <ytd-shorts id="shorts">Shorts feed</ytd-shorts>
 <script>
 const fixture = new URL('https://www.youtube.com/');
+const replaced = [];
+fixture.replace = url => replaced.push(new URL(url));
 ((location) => {
 ${source}
 })(fixture);
@@ -72,6 +74,12 @@ try {
   expectPause('player',false);
   go('/shorts');
   visible('shorts',false);
+  go('/shorts/random12345');
+  visible('shorts',false);
+  assert(replaced.length === 0, 'sidebar shorts feed should not redirect');
+  go('/@creator/shorts');
+  go('/shorts/picked12345');
+  assert(replaced.length === 1 && replaced[0].href === 'https://www.youtube.com/watch?v=picked12345', 'single short should redirect');
   go('/');
   visible('card',false);
   report.textContent = 'PASS: homepage, media, subscription, channel, search, playlist, chat, Shorts, back';

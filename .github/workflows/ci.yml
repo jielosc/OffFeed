@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Syntax check
+        run: node --check OffFeed.user.js
+
+      - name: Run route tests
+        run: node --test tests/routes.test.mjs
+
+      - name: Verify browser fixture generators
+        run: |
+          node tests/x-home.mjs > /dev/null
+          node tests/youtube.mjs > /dev/null
+          node tests/communities.mjs > /dev/null
