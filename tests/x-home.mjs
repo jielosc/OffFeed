@@ -101,11 +101,19 @@ async function run() {
   const reply = cell(400, '<article data-testid="tweet">Reply</article>');
   const heading = cell(1200, '<h2>Discover more</h2>');
   const rec1 = cell(1600, '<article data-testid="tweet">Suggested 1</article>');
+  let pauses = 0;
+  for (const item of [reply, rec1]) {
+    const media = document.createElement('video');
+    Object.defineProperty(media, 'paused', { value:false });
+    media.pause = () => { assert(item === rec1, 'normal reply paused'); pauses++; };
+    item.append(media);
+  }
   const outOfOrder = cell(800, '<article data-testid="tweet">Earlier reply</article>');
   locationFixture.pathname = '/sample/status/42';
   window.dispatchEvent(new Event('popstate'));
   assert(visible(reply) && visible(outOfOrder), 'replies above Discover more should stay visible');
   assert(!visible(heading) && !visible(rec1), 'Discover more and related cards should hide');
+  assert(pauses === 1, 'playing recommendation must pause as soon as it is hidden');
   heading.remove();
   const rec2 = cell(2000, '<article data-testid="tweet">Suggested 2</article>');
   await redraw();
@@ -116,6 +124,11 @@ async function run() {
   const expanded = cell(1400, '<article data-testid="tweet">Expanded reply</article>');
   await redraw();
   assert(visible(expanded), 'expanded reply after scrolling above Discover more should stay visible');
+  rec1.textContent = 'Recycled reply';
+  rec1.style.transform = 'translateY(300px)';
+  stream.append(rec1);
+  await redraw();
+  assert(visible(rec1) && !rec1.hasAttribute('data-offfeed-related'), 'recycled reply stayed hidden');
   // Re-mounting heading and shifting its transform via style attribute updates cutY.
   const heading2 = cell(1600, '<h2>もっと見つける</h2>');
   const rec3 = cell(1900, '<article data-testid="tweet">Suggested 3</article>');

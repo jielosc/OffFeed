@@ -8,7 +8,7 @@ const source = readFileSync(new URL('../OffFeed.user.js', import.meta.url), 'utf
 // Run the actual userscript against a minimal document. Only the page marker
 // and CSS may be changed. There is deliberately no container for a custom UI.
 function load(host, path, tabs = [], cells = null, storage = new Map()) {
-  let css, marker, refresh, mutate;
+  let css, marker, refresh, mutate, markerChanged;
   const listeners = new Map();
   const location = new URL(path, 'https://' + host);
   const redirects = [];
@@ -26,11 +26,17 @@ function load(host, path, tabs = [], cells = null, storage = new Map()) {
   const window = { addEventListener(type, cb) { listeners.set(type, cb); } };
   window.top = window;
   class MutationObserver {
-    constructor(cb) {
-      mutate = records => cb(records);
-      refresh = () => cb([{ type: 'childList' }]);
+    constructor(cb) { this.cb = cb; }
+    observe(target, options) {
+      if (options.attributeFilter?.includes('data-offfeed')) {
+        assert.equal(target, root);
+        assert.ok(!options.subtree);
+        markerChanged = this.cb;
+      } else {
+        mutate = this.cb;
+        refresh = () => this.cb([{ type: 'childList' }]);
+      }
     }
-    observe() {}
   }
   const document = {
     documentElement: root,
@@ -49,11 +55,16 @@ function load(host, path, tabs = [], cells = null, storage = new Map()) {
     requestAnimationFrame: fn => fn(), GM_addStyle: text => { css = text; }
   });
   // Match the body element, not the "body" suffix in .topic-list-body.
-  assert.doesNotMatch(css, /(?<![\w.-])body(?![\w-])|overflow\s*:\s*hidden|pointer-events\s*:\s*none|visibility\s*:\s*hidden/i);
+  assert.doesNotMatch(css, /(?<![\w.-])body(?![\w-])|overflow\s*:\s*hidden|pointer-events\s*:\s*none/i);
+  for (const line of css.split('\n')) {
+    if (/visibility\s*:\s*hidden/i.test(line)) {
+      assert.ok(line.startsWith('html[data-offfeed="douyin-home"] .jingxuan-scroll-element :is('));
+    }
+  }
   for (const name of ['keydown','keyup','keypress','wheel','touchmove','ended']) assert.ok(!listeners.has(name));
   return {
     mode: () => marker || 'native',
-    dropMarker() { marker = undefined; },
+    dropMarker() { marker = undefined; markerChanged?.([{type:'attributes',attributeName:'data-offfeed'}]); },
     navigate(path, event = 'popstate') { location.href = new URL(path, location).href; listeners.get(event)(); },
     emit(event, payload) { listeners.get(event)?.(payload); },
     refresh, mutate, css, redirects
@@ -96,8 +107,9 @@ const cases = {
   'www.bilibili.com': {
     'bili-home': ['/', '/?spm_id_from=abc', '/index.html'],
     'bili-hot': ['/v/popular/all', '/ranking'],
-    native: ['/v/douga', '/v/channel/2', '/v/topic/detail/?topic_id=42', '/list/watchlater', '/account/history'],
-    'bili-video': ['/video/BV1example', '/bangumi/play/ep42']
+    native: ['/v/douga', '/v/channel/2', '/v/topic/detail/?topic_id=42', '/list', '/account/history'],
+    'bili-video': ['/video/BV1example', '/bangumi/play/ep42', '/list/42', '/list/42/?bvid=BV1example&oid=123',
+      '/list/watchlater', '/list/watchlater?oid=123&bvid=BV1example']
   },
   'search.bilibili.com': { native: ['/', '/all?keyword=cat', '/video?keyword=cat&page=3'] },
   'space.bilibili.com': { native: ['/42', '/42/upload/video'] },
@@ -157,6 +169,25 @@ test('a single Short opens in the regular player and keeps timestamp and comment
   api.navigate(dest.href, 'yt-navigate-finish');
   assert.equal(api.mode(), 'yt-watch');
   assert.equal(api.redirects.length, 1);
+});
+
+test('Shorts stays playable without redirects if the loop guard cannot be saved or read', () => {
+  const denied = () => { throw Error('Storage blocked'); };
+  for (const storage of [
+    { has: denied, set: denied },
+    { has: () => false, set: denied },
+    { has: () => false, set() {} },
+    { has: denied, set() {} }
+  ]) {
+    const api = load('www.youtube.com', '/shorts/abcdefghijk', [], null, storage);
+    assert.equal(api.redirects.length, 0);
+    assert.equal(api.mode(), 'native');
+    api.navigate('/shorts/nextRandom1');
+    assert.equal(api.mode(), 'yt-shorts');
+    api.navigate('/shorts/abcdefghijk');
+    assert.equal(api.mode(), 'native');
+    assert.equal(api.redirects.length, 0);
+  }
 });
 
 test('YouTube SPA transitions and repeated events issue only one redirect', () => {
@@ -242,13 +273,18 @@ test('Xiaohongshu red-home CSS covers RED video feed container', () => {
   assert.match(redRule, /\.xhs-red-feeds-page \.feeds-container/);
 });
 
-test('data-offfeed attribute self-heals if cleared by host hydration', () => {
-  const api = load('x.com', '/home');
-  assert.equal(api.mode(), 'x-home');
-  api.dropMarker();
-  assert.equal(api.mode(), 'native');
-  api.refresh();
-  assert.equal(api.mode(), 'x-home');
+test('host hydration cannot remove the marker even without navigation or child mutations', () => {
+  for (const [host, path, mode] of [
+    ['x.com', '/home', 'x-home'], ['www.bilibili.com', '/list/watchlater', 'bili-video'],
+    ['www.youtube.com', '/', 'yt-home'], ['www.douyin.com', '/', 'douyin-home']
+  ]) {
+    const api = load(host, path);
+    api.dropMarker();
+    assert.equal(api.mode(), mode);
+    api.navigate('/search');
+    api.dropMarker();
+    assert.equal(api.mode(), 'native');
+  }
 });
 
 test('YouTube yt-shorts CSS hides ytd-shorts even when it contains ytd-comments', () => {
@@ -303,6 +339,7 @@ test('X thread virtual scroll tracks Discover more position across unmounts and 
     return {
       isConnected: true,
       style: { transform: y === null ? '' : `translateY(${y}px)` },
+      querySelectorAll: () => [],
       querySelector: sel => headingText && sel.includes('heading') ? {
         textContent: headingText,
         getAttribute: () => null,
@@ -331,6 +368,7 @@ test('X thread virtual scroll tracks Discover more position across unmounts and 
   const related2 = makeCell(2000);
   cells.splice(0, cells.length, related1, related2);
   api.refresh();
+  assert.equal(heading.hasRelated(), false);
   assert.equal(related1.hasRelated(), true);
   assert.equal(related2.hasRelated(), true);
 

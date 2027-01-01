@@ -2,7 +2,7 @@
 // Run the shipped script with a local address fixture and native browser CSS.
 import { readFileSync } from 'node:fs';
 const source = readFileSync(new URL('../OffFeed.user.js', import.meta.url), 'utf8');
-console.log(`<!doctype html><meta charset="utf-8"><title>OffFeed · Linux.do &amp; Zhihu</title>
+console.log(`<!doctype html><meta charset="utf-8"><title>OffFeed · Linux.do, Zhihu, Bilibili &amp; Douyin</title>
 <pre id="result">Running…</pre>
 <header class="AppHeader"><nav>Navigation</nav><form class="SearchBar"><input value="keep"></form></header>
 <div id="main-outlet">
@@ -38,6 +38,36 @@ console.log(`<!doctype html><meta charset="utf-8"><title>OffFeed · Linux.do &am
 <article id="answer">Answer</article><div id="comments">Comments</div>
 <aside class="Question-sideColumn"><div aria-label="相关问题" id="related">Another question</div></aside>
 <div class="Recommendations-Main" id="suggested">More reading</div>
+<div class="right-container">
+  <div class="video-pod" id="episodes">Episodes</div>
+  <div class="recommend-list-v1">
+    <div class="rec-list" id="ordinary-recs">Suggestions</div>
+    <div class="rec-footer" id="expand-recs">Expand</div>
+  </div>
+  <div class="rec-footer" id="other-footer">Unrelated footer</div>
+</div>
+<div class="playlist-container--right">
+  <div class="up-panel-container" id="uploader">Uploader</div>
+  <div class="danmaku-box" id="danmukuBox">Danmaku</div>
+  <div class="action-list-container" id="playlist">Playlist</div>
+  <div class="recommend-list-container" id="bili-recs">
+    <div class="recommend-video-card video-card" id="bili-card">Recommendation</div>
+  </div>
+</div>
+<div class="discover-tab-container">
+  <div id="douyin-header"><input id="search"></div>
+  <div id="grid-scroll" style="height:100px;overflow:auto">
+    <div class="jingxuanFeedList"><div class="jingxuan-scroll-element">
+      <div class="bigCardWaterfallContainer">
+        <div class="discover-video-card-item" id="grid-card" style="height:400px">
+          <div class="waterfall-videoCardContainer"><video id="preview"></video></div>
+        </div>
+      </div>
+    </div></div>
+  </div>
+  <div id="outside" style="overflow:auto">Outside the feed</div>
+  <video id="opened"></video>
+</div>
 <script>
 const get = id => document.getElementById(id);
 function mount(host) {
@@ -116,11 +146,50 @@ try {
   zh('/question/123/answer/456');
   check(['related','suggested'], false);
   zh('/follow');
+  zh('/search');
   const column = mount('zhuanlan.zhihu.com');
   column('/p/123');
   check(['suggested'], false);
   column('/author');
   check(['suggested'], true);
-  get('result').textContent = 'PASS: Linux.do unseen, loading, bookmarks, Zhihu promos, trends, creator, follow';
+  const bili = mount('www.bilibili.com');
+  bili('/video/BV1example');
+  check(['ordinary-recs','expand-recs'], false);
+  check(['episodes','other-footer'], true);
+  for (const path of ['/list/42?bvid=BV1example&oid=123', '/list/watchlater?oid=123&bvid=BV1example']) {
+    bili(path);
+    check(['bili-recs'], false);
+    get('bili-recs').replaceWith(get('bili-recs').cloneNode(true));
+    check(['bili-recs'], false);
+    check(['uploader','danmukuBox','playlist'], true);
+    bili('/account/history');
+    check(['bili-recs','playlist'], true);
+  }
+  bili('/list/watchlater');
+  get('bili-recs').insertAdjacentHTML('beforeend', '<div role="dialog" hidden></div>');
+  check(['bili-card'], false);
+  bili('/account/history');
+  const douyin = mount('www.douyin.com');
+  douyin('/jingxuan');
+  const grid = get('grid-scroll');
+  if (grid.scrollHeight <= grid.clientHeight || getComputedStyle(grid).overflow !== 'clip') {
+    throw Error('Douyin must retain card height without allowing empty scrolling');
+  }
+  if (getComputedStyle(get('grid-card')).visibility !== 'hidden' || getComputedStyle(get('outside')).overflow !== 'auto') {
+    throw Error('Douyin grid scoping');
+  }
+  const paused = [];
+  for (const id of ['preview','opened']) {
+    const media = get(id);
+    Object.defineProperty(media, 'paused', {value:false});
+    media.pause = () => paused.push(id);
+    media.dispatchEvent(new Event('timeupdate'));
+  }
+  if (paused.join() !== 'preview') throw Error('Douyin hidden preview playback');
+  douyin('/follow');
+  if (getComputedStyle(get('grid-card')).visibility !== 'visible' || getComputedStyle(grid).overflow !== 'auto') {
+    throw Error('Douyin following must restore grid and scrolling');
+  }
+  get('result').textContent = 'PASS: Linux.do, Zhihu, Bilibili playlists and Douyin grid';
 } catch (error) { get('result').textContent = 'FAIL: ' + error.message; }
 </script>`);

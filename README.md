@@ -8,7 +8,7 @@
 
 Linux.do · 知乎 · YouTube · X · B 站 · 小红书 · 抖音
 
-[![Version](https://img.shields.io/badge/version-1.3.4-111827?style=flat-square)](./CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.3.5-111827?style=flat-square)](./CHANGELOG.md)
 [![CI](https://img.shields.io/github/actions/workflow/status/jielosc/OffFeed/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/jielosc/OffFeed/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-4b5563?style=flat-square)](./LICENSE)
 [![Sites](https://img.shields.io/badge/sites-7-374151?style=flat-square)](#支持的网站)
@@ -47,7 +47,7 @@ OffFeed 只做一件事：用一个零依赖脚本，悄悄关掉 7 大平台的
 | [知乎](https://www.zhihu.com/) | 首页推荐、热榜、顶部轮播推广条、「大家都在搜」、相关问题与专栏底部推荐 | 搜索、关注动态、创作中心、作者主页、问题、回答、评论与专栏正文 |
 | [YouTube](https://www.youtube.com/) | 首页视频与 Shorts 推荐流、播放页相关推荐及部分片尾推荐 | 搜索、侧栏、订阅、频道作品、历史记录、播放列表、评论与直播聊天 |
 | [X](https://x.com/home) | 「为你推荐」帖子、悬浮新帖提醒、探索页推荐及帖下「探索更多」 | 发帖框、搜索、左右侧栏与时间线标签（切至「正在关注」或列表即正常阅读） |
-| [B 站](https://www.bilibili.com/) | 首页推荐轮播与视频卡片、热门/排行榜列表与播放页侧栏推荐 | 顶栏、分区、搜索、动态、历史、弹幕列表与 UP 主空间 |
+| [B 站](https://www.bilibili.com/) | 首页推荐轮播与视频卡片、热门/排行榜列表、普通视频和播放列表页（含「稍后再看」）的侧栏推荐 | 顶栏、分区、搜索、动态、历史、弹幕列表、播放列表与 UP 主空间 |
 | [小红书](https://www.xiaohongshu.com/explore) | 发现页与 `/red_video` 瀑布流推荐、笔记相关推荐 | 搜索框、侧栏、频道栏、作者主页与关注入口 |
 | [抖音](https://www.douyin.com/) | 推荐页播放器、精选页视频卡片与详情页右侧推荐视频 | 顶栏搜索、左侧导航、关注、个人主页、作品直链与作者信息卡 |
 
@@ -64,7 +64,7 @@ OffFeed 只做一件事：用一个零依赖脚本，悄悄关掉 7 大平台的
 ## 边界说明
 
 - 脚本根据当前网址与激活标签在 `<html>` 上切换 `data-offfeed` 状态标记，由原生 CSS 控制显隐，并尝试暂停隐藏区域内的音视频（网站仍可能在后台请求推荐数据，播放器自身的连播设置保持不变）。
-- YouTube 频道下的 Shorts 标签页与搜索结果正常展示；打开单条 Shorts 时优先转为普通播放页并保留时间与评论参数，若服务端 `303` 弹回 `/shorts/<id>` 则原地放行该条视频（继续下滑到其他短视频仍会隐藏并暂停）；从侧栏进入 Shorts 推荐流则直接隐藏。仅作用于 YouTube 桌面主站，不影响 Music 与 Studio。
+- YouTube 桌面主站的频道 Shorts 标签页与搜索结果正常展示。打开单条 Shorts 时优先转到普通播放页，保留时间和评论参数。浏览器无法读写会话存储或网站将播放请求重定向回 Shorts 时，原地播放这一条视频。继续下滑或从侧栏进入 Shorts 推荐流时，仍会隐藏并暂停推荐。不影响 Music 与 Studio。
 - 仅面向桌面网页。各平台 A/B 实验、语言设置或改版可能导致漏隐藏或误隐藏，欢迎[提交 Issue](https://github.com/jielosc/OffFeed/issues/new/choose)（反馈时请附上站点、路径与复现步骤，并删去个人信息）。
 
 <details>
@@ -78,7 +78,7 @@ node tests/youtube.mjs > youtube.html
 node tests/communities.mjs > communities.html
 ```
 
-用桌面浏览器打开生成的三个 HTML 文件，页面均应显示 `PASS`。它们基于本地模拟页面，覆盖 X 标签切换与虚拟列表帖子页、YouTube 动态推荐与 Shorts、Linux.do 分类与话题，以及知乎热榜、关注与问答。
+用桌面浏览器打开生成的三个 HTML 文件，页面均应显示 `PASS`。它们基于本地模拟页面，覆盖 X 标签切换与虚拟列表帖子页、YouTube 动态推荐与 Shorts、Linux.do 分类与话题、知乎热榜与问答、B 站侧栏推荐，以及抖音精选页的排版与预览暂停。
 
 </details>
 

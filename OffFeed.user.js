@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OffFeed · 隐藏推荐流
 // @namespace    https://github.com/jielosc/OffFeed
-// @version      1.3.4
+// @version      1.3.5
 // @license      MIT
 // @author       jielosc
 // @homepageURL  https://github.com/jielosc/OffFeed
@@ -62,7 +62,7 @@
       if (host !== 'www.bilibili.com' && host !== 'bilibili.com') return 'native';
       if (/^\/(?:index(?:\.html?)?)?$/i.test(path)) return 'bili-home';
       if (/^\/(?:v\/popular|popular|ranking)(?:\/|$)/.test(path)) return 'bili-hot';
-      if (/^\/(?:video|bangumi\/play|cheese\/play)\//.test(path)) return 'bili-video';
+      if (/^\/(?:video|list|bangumi\/play|cheese\/play)\//.test(path)) return 'bili-video';
     } else if (site === 'red') {
       if (/^\/(?:explore|discovery|home|recommend|red_video)?$/.test(path)) return 'red-home';
       if (/^\/(?:explore|discovery\/item|search_result)\/[^/]+$/.test(path)) return 'red-note';
@@ -113,7 +113,8 @@
   // These are feed elements, never app roots. Keep any parent that includes a
   // native control and let a more specific rule hide its individual feed cards.
   const preserve = ':not(:has(header,nav,[role="navigation"],[role="search"],[role="tablist"],[role="dialog"],input[type="search"],.bili-header,.bili-channel,.channel-container,#douyin-header,#douyin-navigation,[data-testid="tweetTextarea_0"]))';
-  const douyinFeed = '#slidelist,.page-recommend-container,#sliderVideo,[data-e2e="feed-item"],[data-e2e="feed-active-video"],[data-e2e="jingxuan-feed"],.jingxuan-scroll-element .bigCardWaterfallContainer,.discover-video-card-item,.waterfall-videoCardContainer';
+  const douyinFeed = '#slidelist,.page-recommend-container,#sliderVideo,[data-e2e="feed-item"],[data-e2e="feed-active-video"],[data-e2e="jingxuan-feed"]';
+  const waterfall = '.jingxuan-scroll-element :is(.bigCardWaterfallContainer,.discover-video-card-item,.waterfall-videoCardContainer,[data-e2e="video-card"])';
   // The sticky new-posts prompt sits above the composer, outside the timeline.
   // Collapse its hit area too, without hiding unrelated status messages.
   const newPostsNotice = '[data-testid="primaryColumn"] [role="status"]:has(> :is(button,[role="button"]):is(' +
@@ -175,12 +176,14 @@
     ],
     'bili-hot': ['.popular-list .video-card', '.popular-list .popular-video-card', '.rank-list .rank-item', '.video-list .video-card'],
     'bili-video': ['.right-container .rec-list', '#reco_list .video-page-card-small',
-      '.recommend-list-v1 .video-page-card-small', '.bpx-player-ending-related', '.bpx-player-ending-related-item'],
+      '.recommend-list-v1 .video-page-card-small', '.recommend-list-v1 > .rec-footer',
+      '.playlist-container--right .recommend-list-container', '.playlist-container--right .recommend-list-container > .recommend-video-card',
+      '.bpx-player-ending-related', '.bpx-player-ending-related-item'],
     'red-home': ['#exploreFeeds', '.feeds-page .feeds-container', '.xhs-red-feeds-page .feeds-container',
       '.feeds-page .note-item', '.feeds-container .note-item', '#exploreFeeds .note-item'],
     'red-note': ['.note-recommend', '.note-bottom-recommend', '.related-notes'],
-    'douyin-home': [douyinFeed, '.jingxuan-scroll-element .discover-video-card-item',
-      '.jingxuan-scroll-element [data-e2e="video-card"]', '[data-e2e="video-switch-next-arrow"]',
+    'douyin-home': [douyinFeed, '.discover-video-card-item', '.waterfall-videoCardContainer', waterfall,
+      '[data-e2e="video-switch-next-arrow"]',
       '[data-e2e="video-switch-prev-arrow"]', '.recommend-guide-mask'],
     'douyin-detail': ['[data-e2e="aweme-relate"]', '[data-e2e="related-video"]:not(:has([data-e2e="user-info"]))',
       '[data-e2e="recommend-list"]', '.recommend-video-list', '.video-detail-recommend', '.xgplayer-recommend'],
@@ -207,9 +210,18 @@
     zhihu: ':not(.Topstory-follow *,.AppHeader *,.Modal *):not(:has(.AppHeader,.SearchBar,.Topstory-follow))'
   };
   const feedSelector = key => ':is(' + rules[key].join(',') + ')' + (guards[key] || guards[site] || preserve);
-  const css = Object.keys(rules).filter(key => key.startsWith(site + '-')).map(key =>
-    'html[data-offfeed="' + key + '"] ' + feedSelector(key) + ' { display:none !important; }'
-  ).join('\n');
+  const css = Object.keys(rules).filter(key => key.startsWith(site + '-')).map(key => {
+    const scope = 'html[data-offfeed="' + key + '"] ';
+    const selector = scope + feedSelector(key);
+    // Douyin keeps requesting more cards until the measured grid fills the viewport.
+    if (key === 'douyin-home') {
+      return selector + ':not(' + waterfall + ') { display:none !important; }\n' +
+        scope + waterfall + preserve + ' { visibility:hidden !important; }\n' +
+        scope + '.discover-tab-container div:has(> .jingxuanFeedList:only-child > .jingxuan-scroll-element > .bigCardWaterfallContainer)' +
+          preserve + ' { overflow:clip !important; }';
+    }
+    return selector + ' { display:none !important; }';
+  }).join('\n');
 
   let root, currentURL, page, mode, queued = false;
   let cutY = null, shortsFeed = false, shortsNavAt = 0, allowedShort = null, bouncedShort = null;
@@ -226,9 +238,11 @@
   }
   function setShortTry(id) {
     try {
-      if (id) sessionStorage.setItem(SHORTS_TRY_KEY, id + ':' + Date.now());
-      else sessionStorage.removeItem(SHORTS_TRY_KEY);
+      if (!id) return sessionStorage.removeItem(SHORTS_TRY_KEY);
+      sessionStorage.setItem(SHORTS_TRY_KEY, id + ':' + Date.now());
+      return getShortTry() === id;
     } catch {}
+    return false;
   }
   function matchYouTubeSidebarShorts(event) {
     const path = typeof event.composedPath === 'function' ? event.composedPath() : [event.target];
@@ -259,8 +273,15 @@
   };
   function trimThread() {
     const column = document.querySelector('[data-testid="primaryColumn"]');
-    if (!column) return;
-    const cells = [...column.querySelectorAll('[data-testid="cellInnerDiv"]')];
+    const cells = column ? [...column.querySelectorAll('[data-testid="cellInnerDiv"]')] : [];
+    // X can reattach an old recommendation node as an ordinary reply.
+    const mounted = new Set(cells);
+    for (const cell of related) {
+      if (!mounted.has(cell)) {
+        cell.removeAttribute('data-offfeed-related');
+        related.delete(cell);
+      }
+    }
     let headingIndex = -1;
     for (let i = 0; i < cells.length; i++) {
       const heading = cells[i].querySelector('h2,[role="heading"]');
@@ -291,13 +312,13 @@
         if (!related.has(cell)) {
           cell.setAttribute('data-offfeed-related', '');
           related.add(cell);
+          cell.querySelectorAll('video,audio').forEach(pauseHidden);
         }
       } else if (related.has(cell)) {
         cell.removeAttribute('data-offfeed-related');
         related.delete(cell);
       }
     }
-    for (const cell of related) if (!cell.isConnected) related.delete(cell);
   }
 
   // Pause only media inside a hidden recommendation. Do not change site settings
@@ -305,7 +326,9 @@
   function pauseHidden(media) {
     if (!rules[mode] || media.paused || !media.isConnected) return;
     const block = media.closest(feedSelector(mode));
-    if (block && getComputedStyle(block).display === 'none') media.pause();
+    if (!block) return;
+    const style = getComputedStyle(block);
+    if (style.display === 'none' || (mode === 'douyin-home' && style.visibility === 'hidden')) media.pause();
   }
   function sync() {
     queued = false;
@@ -335,12 +358,12 @@
           shortsFeed = true;
           allowedShort = null;
         } else if (!shortsFeed) {
-          if (id === allowedShort || getShortTry() === id) {
+          // Without a readable guard, a server bounce could redirect forever.
+          if (id === allowedShort || getShortTry() === id || !setShortTry(id)) {
             allowedShort = id;
             bouncedShort = id;
           } else {
             allowedShort = null;
-            setShortTry(id);
             url.pathname = '/watch';
             url.searchParams.set('v', id);
             location.replace(url.href);
@@ -381,6 +404,10 @@
       (document.head || root).append(style);
     }
     sync();
+    // Hydration can clear the marker without changing the URL or any children.
+    new MutationObserver(() => {
+      if (mode !== 'native' && root.getAttribute('data-offfeed') !== mode) sync();
+    }).observe(root, {attributes:true, attributeFilter:['data-offfeed']});
     for (const event of ['popstate','hashchange','pageshow']) window.addEventListener(event,sync);
     window.navigation?.addEventListener('currententrychange',queue);
     if (site === 'yt') {
@@ -407,6 +434,10 @@
       if (currentURL !== location.href) sync();
       pauseHidden(target);
     },true);
+    // Douyin may move a preview into a card after it has already started playing.
+    if (site === 'douyin') document.addEventListener('timeupdate', e => {
+      if (mode === 'douyin-home' && e.target?.tagName === 'VIDEO') pauseHidden(e.target);
+    }, true);
     // CSS applies to newly inserted cards without observing the entire feed.
     // Only tabs shared by multiple views need extra state detection.
     if (site === 'x' || site === 'red') {
